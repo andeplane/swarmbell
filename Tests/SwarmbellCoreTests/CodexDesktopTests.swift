@@ -3,6 +3,25 @@ import Testing
 
 @testable import SwarmbellCore
 
+@Test func desktopStreamBufferReleasesConsumedBytesWithAPartialFrameStillBuffered() {
+  let trailing = Data([1, 2, 3])
+  let frame = trailing + Data(repeating: 0, count: 32_768 - trailing.count)
+  var buffer = frame
+  buffer.append(trailing)
+
+  for _ in 0..<512 {
+    buffer.discardCodexIPCPrefix(frame.count)
+    #expect(buffer.elementsEqual(trailing))
+    #expect(buffer.startIndex < 65_536)
+    buffer.append(frame.dropFirst(trailing.count))
+    buffer.append(trailing)
+  }
+
+  buffer.discardCodexIPCPrefix(buffer.count)
+  #expect(buffer.isEmpty)
+  #expect(buffer.startIndex == 0)
+}
+
 private func cumulativeTokens(_ total: Int64 = 1_500) -> [String: Any] {
   [
     "inputTokens": Int64(1_000), "cachedInputTokens": Int64(600),

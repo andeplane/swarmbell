@@ -750,7 +750,7 @@ private final class CodexIPCObserver: @unchecked Sendable {
     while !outgoing.isEmpty {
       let count = outgoing.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
       if count > 0 {
-        outgoing.removeFirst(count)
+        outgoing.discardCodexIPCPrefix(count)
       } else if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
         queue.asyncAfter(deadline: .now() + .milliseconds(20)) { [weak self] in self?.flushWrites()
         }
@@ -806,12 +806,12 @@ private final class CodexIPCObserver: @unchecked Sendable {
       let end = 4 + Int(length)
       guard incoming.count >= end else { return }
       let startIndex = incoming.startIndex
-      let frame = Data(incoming[(startIndex + 4)..<(startIndex + end)])
-      incoming.removeFirst(end)
       let accepted = autoreleasepool { () -> Bool in
+        let frame = Data(incoming[(startIndex + 4)..<(startIndex + end)])
         guard let value = try? JSONSerialization.jsonObject(with: frame) as? [String: Any] else {
           return false
         }
+        incoming.discardCodexIPCPrefix(end)
         handle(value)
         return true
       }
@@ -1012,5 +1012,20 @@ private final class CodexIPCObserver: @unchecked Sendable {
     outgoing.removeAll(keepingCapacity: false)
     candidateQueue.removeAll()
     lastError = reason
+  }
+}
+
+extension Data {
+  mutating func discardCodexIPCPrefix(_ count: Int) {
+    if count == self.count {
+      self = Data()
+      return
+    }
+    removeFirst(count)
+    // Data slices retain their backing storage and append at the old end index.
+    // Rebase partial frames too, without copying after every small frame in a burst.
+    if startIndex >= 65_536, startIndex >= self.count {
+      self = withUnsafeBytes { Data($0) }
+    }
   }
 }
