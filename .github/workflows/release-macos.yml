@@ -13,6 +13,10 @@ on:
         description: Build, sign, notarize, and verify without publishing
         type: boolean
         default: false
+      use_intel:
+        description: Use an Intel Mac runner when Apple silicon runners are unavailable
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,7 +28,7 @@ concurrency:
 jobs:
   release:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    runs-on: ${{ inputs.use_intel && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     environment: macos-release
     env:
