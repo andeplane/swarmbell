@@ -154,7 +154,7 @@ public struct ClaudeProvider: AgentProvider {
       harness: .claudeCode, sessionID: id, title: row.name ?? "Claude Code session",
       workspace: row.cwd, state: state,
       reason: state == .needsYou ? row.waitingFor ?? "Input needed" : nil,
-      lastSeen: date, navigation: navigation)
+      lastSeen: date, isSubagent: row.kind?.lowercased() == "subagent", navigation: navigation)
   }
 
   struct Session: Decodable, Sendable {

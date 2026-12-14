@@ -21,7 +21,7 @@ cd swarmbell
 open "dist/Swarmbell.app"
 ```
 
-Look for the antenna icon and two counts in the menu bar. The first is confirmed active work plus sessions waiting on you; the second is needs-you. Counts are shown without a plus suffix. When Codex status is unavailable, a warning icon appears and the popover shows the error. With no confirmed activity, the menu bar shows a dash. The tooltip and Limited coverage section explain source uncertainty. Click it for the session list, Statistics, Settings, and Quit.
+Look for the bell and two counts in the menu bar. The first includes working and waiting agents and identified subagents. The second counts sessions that need you. An ≈ symbol means the total includes estimated Codex activity. Counts are shown without a plus suffix. When Codex status is unavailable, a warning icon appears and the popover shows the error. With no confirmed activity, the menu bar shows a dash. The tooltip and Limited coverage section explain source uncertainty. Click it for the session list, Statistics, Settings, and Quit.
 
 Control–Option–Space opens a searchable quick switcher. Arrow keys move, Return activates the selected row, and Escape closes. The shortcut can be changed or disabled in Settings. Statistics is also accessible from the switcher. Command-W or the dashboard's Close button closes Statistics while collection continues. Command-Q quits the app, including collection. Hold Command and drag the menu bar item to reposition it.
 
@@ -29,7 +29,7 @@ The downloadable test build is Developer ID signed and notarized by Apple. See [
 
 ## iPhone companion
 
-The 0.5 source includes an iPhone app with the live agent list, needs-you grouping, source details and full read-only statistics. Custom dates, harness filters and comparisons query the Mac’s persisted history; older Macs retain week/month reports. The Mac remains the only collector. The iPhone is a read-only companion on the same local network; it does not run coding agents or answer approvals.
+The source includes an iPhone app with the live agent list, needs-you grouping, source details and full read-only statistics. Custom dates, harness filters and comparisons query the Mac’s persisted history; older Macs retain week/month reports. The Mac remains the only collector. The iPhone is a read-only companion on the same local network; it does not run coding agents or answer approvals.
 
 In the Mac's Settings, enable **Share with paired iPhone** and choose **Pair iPhone…**. On the phone, open **Connection → Scan QR code** and scan the private code. Allow Local Network access and camera access when requested. Pairing is stored in each device's Keychain. Closing the Mac app or putting the phone app in the background ends the connection; stale counts are not displayed as live. Reset pairing on the Mac to invalidate earlier phones.
 
@@ -44,9 +44,16 @@ A locally installed Mac bundle may be placed at `~/Applications/Swarmbell.app`. 
 | Claude Code | `claude agents --json --all` polling and read-only Lets profile discovery | Live working, blocked, idle and background states from the CLI. Swarmbell also reads status from Claude's process registrations for live Lets sessions. Claude Desktop conversations resolve through verified process ownership and local metadata. Lets rows offer session ID copying. |
 | Codex desktop | Passive observation of existing desktop thread streams | Working states verified live. Pending asynchronous user questions are projected from bounded question/reply identifiers, including accepted-answer clearing. Private protocol pinned to installed package26.1103.60933; discovers64 recent candidate IDs plus live announcements. Only an existing owner can supply runtime state. Independent CLI/cloud hosts may be outside scope. |
 | Codex shared daemon | Read-only app-server proxy fallback | No daemon is started or resumed. Its default socket is currently absent on this Mac. |
+| Codex local sessions | Read-only activity estimate when both connections fail | Checks up to 256 recently updated sessions and the last 128 KiB of each log. Completion and cancellation end activity. Quiet turns expire after three minutes. Approval and question status is unavailable. |
 | Cursor | Passive lifecycle observer helper, safe hook setup in Settings | Running/completion events only for emitting sessions. Native approvals/questions and existing local-chat activation remain unverified. No event means unavailable, not a successful zero. |
 
 Codex rows use the desktop's observed `codex://threads/...` route. Verified Claude Desktop rows use its existing-conversation route; live acceptance selected the correct conversation. Both are versioned private integrations. Sessions without an exact route explicitly copy the session ID and keep the menu open with feedback. No row starts a second writer by resuming a busy conversation or launches an empty Terminal.
+
+## Agents and subagents
+
+The menu lists subagents alongside the other sessions and labels each one. Codex reports parent and source metadata. Claude sessions explicitly marked as subagents are counted separately. Cursor hooks currently report conversation activity without the role split. Internal Codex guardian checks and known Claude memory observers are excluded.
+
+If the desktop stream and shared daemon are unavailable, Swarmbell reads the last 128 KiB of up to 256 recently updated local Codex logs to estimate activity from event types and timestamps. These files can contain conversation text. Processing stays on the Mac and no transcript is saved by Swarmbell. This fallback cannot detect Codex approvals and may miss quiet sessions.
 
 ## History and statistics
 
@@ -57,7 +64,7 @@ Every completed refresh records overall and per-provider collection latency, cou
 Statistics includes:
 
 - Last24hours,7days,30days or a custom range, with optional harness filtering and previous-period comparison.
-- Active/working/needs-you time series, average and peak concurrency, working and waiting agent-time.
+- Stacked agents and subagents or working and needs-you time series, average and peak concurrency, working and waiting agent-time.
 - Hour-of-day and weekday histograms, plus a weekday×hour heatmap in Europe/Oslo.
 - Observed attention episodes, resolved waits, reasons and latency percentiles.
 - Source coverage and refresh diagnostics, with errors shown if persistence fails.
@@ -81,7 +88,7 @@ Helper paths are absolute. If moving the app bundle, reinstall the observer from
 
 ## Command-line tools
 
-`swarmbell --read-current` reads the existing app collector's private snapshot cache without launching another collector. The 0.4.0 source continues to publish this cache, including optional source-reported usage. Missing data fails explicitly and old observations are labeled stale. See [the versioned read contract](docs/current-snapshot.md).
+`swarmbell --read-current` reads the existing app collector's private snapshot cache without launching another collector. The Mac app publishes this cache, including optional source-reported usage. Missing data fails explicitly and old observations are labeled stale. See [the versioned read contract](docs/current-snapshot.md).
 
 ```sh
 swift run -j 2 swarmbell --watch

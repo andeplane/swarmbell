@@ -482,3 +482,49 @@ private var asyncItemsPath: [Any] {
   #expect(accepted)
   #expect(projection.record(at: Date()).state == .needsYou)
 }
+
+@Test func desktopChildRetainsIndependentParentAndSourceSignals() {
+  var projection = CodexIPCProjection(id: "child", host: "local")
+  let accepted = projection.acceptSnapshot(
+    ["id": "child", "source": "subagent", "parentThreadId": "parent"], revision: 1)
+  #expect(accepted)
+  let removed = projection.acceptPatches(
+    [["op": "remove", "path": ["parentThreadId"]]], base: 1, revision: 2)
+  #expect(removed)
+  #expect(projection.isSubagent)
+  let replaced = projection.acceptPatches(
+    [["op": "replace", "path": ["source"], "value": "cli"]], base: 2, revision: 3)
+  #expect(replaced)
+  #expect(!projection.isSubagent)
+}
+
+@Test func desktopGuardianClassificationFollowsSourceChangesOnly() {
+  var projection = CodexIPCProjection(id: "child", host: "local")
+  let accepted = projection.acceptSnapshot(
+    ["id": "child", "parentThreadId": "parent", "source": ["subAgent": ["other": "guardian"]]],
+    revision: 1)
+  #expect(accepted)
+  #expect(projection.isGuardian)
+  let changed = projection.acceptPatches(
+    [
+      ["op": "replace", "path": ["title"], "value": "guardian"],
+      ["op": "replace", "path": ["source"], "value": ["subagent": ["other": "review"]]],
+    ], base: 1, revision: 2)
+  #expect(changed)
+  #expect(!projection.isGuardian)
+  #expect(projection.isSubagent)
+}
+
+@Test func daemonOmitsGuardiansButKeepsNamedThreadsAndRealChildren() throws {
+  let rows = """
+    [
+      {"id":"internal","parentThreadId":"main","source":{"subAgent":{"other":"guardian"}}},
+      {"id":"main","name":"guardian","source":"cli"},
+      {"id":"child","source":{"subagent":{"thread_spawn":{"agent_nickname":"guardian"}}}},
+      {"id":"other","source":{"subAgent":{"other":"review"}}}
+    ]
+    """
+  let result = try CodexProvider.decode(Data(rows.utf8), at: Date())
+  #expect(result.agents.map(\.sessionID) == ["main", "child", "other"])
+  #expect(result.agents.map(\.isSubagent) == [false, true, true])
+}

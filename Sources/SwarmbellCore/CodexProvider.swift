@@ -30,7 +30,7 @@ public struct CodexProxyReader: CodexReading {
         "id": 1, "method": "initialize",
         "params": [
           "clientInfo": [
-            "name": "swarmbell", "title": "Swarmbell", "version": "0.5.2",
+            "name": "swarmbell", "title": "Swarmbell", "version": "0.6.0",
           ]
         ],
       ])
@@ -53,6 +53,28 @@ public struct CodexProxyReader: CodexReading {
       }
       return try JSONSerialization.data(withJSONObject: threads)
     }.value
+  }
+}
+
+/// The local index serializes structured sources as JSON. The desktop and daemon
+/// usually supply the object directly. Titles and nicknames are not provenance.
+enum CodexThreadSource {
+  case main, subagent, guardian
+
+  init(_ source: Any?) {
+    var fields = source as? [String: Any]
+    if let raw = source as? String {
+      if raw.lowercased().hasPrefix("subagent") {
+        self = .subagent
+        return
+      }
+      fields = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any]
+    }
+    guard let child = fields?["subAgent"] ?? fields?["subagent"], !(child is NSNull) else {
+      self = .main
+      return
+    }
+    self = (child as? [String: Any])?["other"] as? String == "guardian" ? .guardian : .subagent
   }
 }
 
@@ -86,6 +108,8 @@ public struct CodexProvider: AgentProvider {
     }
     var agents: [AgentRecord] = []
     for row in rows {
+      let source = CodexThreadSource(row["source"])
+      guard source != .guardian else { continue }
       guard let id = row["id"] as? String, !id.isEmpty else {
         throw SwarmbellError("Codex thread has no ID")
       }
@@ -124,10 +148,7 @@ public struct CodexProvider: AgentProvider {
         state = .unknown
         reason = "Unrecognized Codex runtime state"
       }
-      let source = row["source"]
-      let child =
-        (source as? String)?.lowercased().hasPrefix("subagent") == true
-        || (source as? [String: Any])?["subAgent"] != nil
+      let child = row["parentThreadId"] as? String != nil || source == .subagent
       agents.append(
         .init(
           harness: .codex, sessionID: id, title: row["name"] as? String ?? "Codex session",

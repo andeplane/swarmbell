@@ -24,7 +24,7 @@ Guard: a new app-server process, a file timestamp, a running OS process, or an o
 
 Status: initial implementation complete in `SwarmbellCore`; CLI test harness included. Native Swift, no external packages, no hosted service. Use `Models.swift` and `AgentMonitor` as the shared contract. Poll sources concurrently on a five-second start-to-start cadence, bound child-process time and output, and publish atomic snapshots. Keep host/harness/session identity, source health, freshness, reason, workspace, title, and navigation capability.
 
-Count working plus needs-you as active. Show ordinary idle and completed sessions separately. Default headline counts exclude child agents; retain them for a later disclosure or setting. This default is proposed, not a confirmed user preference. Unknown/missing/stale records never become fabricated needs-you or finished records.
+Count working plus needs-you as active. Show ordinary idle and completed sessions separately. Include subagents in app headline counts and distinguish them in lists and activity charts. Unknown/missing/stale records never become fabricated needs-you or finished records.
 
 Verification: tests cover attention ordering, identity collisions, count semantics, schema drift, source outages/recovery, missing sessions, process timeouts, noisy output, and Cursor generation ordering. Live Claude samples validate a five-second refresh.
 

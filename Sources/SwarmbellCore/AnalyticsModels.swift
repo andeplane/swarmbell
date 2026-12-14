@@ -56,6 +56,13 @@ public struct AnalyticsPoint: Codable, Sendable, Identifiable {
   public var timestamp: Date
   /// Nil means no observed time in this chart bucket, not zero agents.
   public var active: Double?
+  /// Duration-weighted subset of active. Nil if any observations predate the role split.
+  public var activeSubagents: Double?
+  public var bucketEnd: Date?
+  public var activeAgents: Double? {
+    guard let active, let activeSubagents else { return nil }
+    return max(0, active - activeSubagents)
+  }
   public var working: Double?
   public var needsYou: Double?
   public var peakActive: Int

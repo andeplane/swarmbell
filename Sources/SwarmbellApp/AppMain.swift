@@ -250,12 +250,13 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
       systemSymbolName: codexError == nil ? "bell" : "exclamationmark.triangle",
       accessibilityDescription: nil)
     button.image?.isTemplate = true
-    guard let counts = model.snapshot?.counts else {
+    guard let snapshot = model.snapshot else {
       button.title = " …"
       button.toolTip = "Swarmbell — checking your agents"
       button.setAccessibilityLabel("Swarmbell, checking your agents")
       return
     }
+    let counts = snapshot.counts
     if let codexError, counts.active == 0 {
       let message =
         "Swarmbell, live count unavailable. Codex desktop status unavailable. \(codexError)"
@@ -264,7 +265,7 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
       button.setAccessibilityLabel(message)
       return
     }
-    let active = " \(counts.active)"
+    let active = snapshot.codexActivityEstimated ? " ≈\(counts.active)" : " \(counts.active)"
     let title = NSMutableAttributedString(
       string: active,
       attributes: [
@@ -280,7 +281,10 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             ? NSColor.systemOrange : NSColor.secondaryLabelColor,
         ]))
     button.attributedTitle = title
-    let status = "Swarmbell, \(counts.active) confirmed active, \(counts.needsYou) need you."
+    var status = "Swarmbell, \(snapshot.activeBreakdown) active, \(counts.needsYou) need you."
+    if snapshot.codexActivityEstimated {
+      status += " Codex activity is estimated from recent events. Codex approvals are unavailable."
+    }
     let text: String
     if let codexError {
       text = "\(status) Codex desktop status unavailable. \(codexError)"

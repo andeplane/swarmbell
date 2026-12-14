@@ -14,7 +14,7 @@ claude-mem can spawn internal Claude observer subprocesses from its Bun `worker-
 
 Swarmbell now excludes the current user's known observer root and its numeric session directories (including descendants). This is based on workspace provenance, never merely a session title, a generic Claude label or the selected model. Same-named ordinary project sessions remain visible. This filters status/list/cache/companion records; it does not stop, disable or modify the memory worker, other clients, Cursor hooks or Claude settings. Custom memory data roots are not inferred from arbitrary folder names. Historical samples are retained unchanged.
 
-Native lists also omit child agents excluded from the default headline count, so Working rows agree with headline counts. Raw snapshots retain real child records marked `isSubagent` for consumers that need them.
+The Mac and iPhone lists label subagents and include them in active counts. Standalone CLI polling keeps its original headline counts unless you pass `--include-subagents`. History always includes identified children. Cached snapshots reflect the publishing app.
 
 ## Validation
 

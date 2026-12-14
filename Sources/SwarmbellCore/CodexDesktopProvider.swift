@@ -9,6 +9,7 @@ import Foundation
 public struct CodexDesktopProvider: AgentProvider {
   public let harness = Harness.codex
   private let observer: CodexIPCObserver
+  private let sessions: CodexSessionProvider
   private let fallback: (any AgentProvider)?
 
   public init(
@@ -19,6 +20,9 @@ public struct CodexDesktopProvider: AgentProvider {
     observer = CodexIPCObserver(
       socketPath: socketPath ?? home.appendingPathComponent(".codex/ipc/ipc.sock").path,
       stateDatabaseURL: stateDatabaseURL ?? home.appendingPathComponent(".codex/state_5.sqlite"))
+    sessions = CodexSessionProvider(
+      root: stateDatabaseURL?.deletingLastPathComponent()
+        ?? home.appendingPathComponent(".codex"))
     self.fallback = fallback
   }
 
@@ -26,7 +30,10 @@ public struct CodexDesktopProvider: AgentProvider {
     let observed = await observer.snapshot(at: date)
     guard observed.status.health == .unavailable, let fallback else { return observed }
     var alternate = await fallback.poll(at: date)
-    guard alternate.status.health != .unavailable else { return observed }
+    if alternate.status.health == .unavailable {
+      alternate = await sessions.poll(at: date)
+      guard alternate.status.health != .unavailable else { return observed }
+    }
     alternate.status.collectionError = observed.status.collectionError
     return alternate
   }
@@ -52,7 +59,10 @@ struct CodexIPCProjection {
   var workspace: String?
   var runtimeType: String?
   var activeFlags: [String]?
-  var isSubagent = false
+  private var hasParent = false
+  private var source = CodexThreadSource.main
+  var isSubagent: Bool { hasParent || source == .subagent }
+  var isGuardian: Bool { source == .guardian }
   var requestKinds: [String] = []
   var revision: Int?
   var valid = false
@@ -81,9 +91,8 @@ struct CodexIPCProjection {
       valid = false
       return false
     }
-    isSubagent =
-      state["parentThreadId"] as? String != nil
-      || (state["source"] as? [String: Any])?["subAgent"] != nil
+    hasParent = state["parentThreadId"] as? String != nil
+    source = CodexThreadSource(state["source"])
     self.revision = revision
     valid = true
     lastEvent = Date()
@@ -156,9 +165,9 @@ struct CodexIPCProjection {
           return false
         }
         if field == "parentThreadId" {
-          isSubagent = operation != "remove" && change["value"] as? String != nil
+          hasParent = operation != "remove" && change["value"] as? String != nil
         } else {
-          isSubagent = (change["value"] as? [String: Any])?["subAgent"] != nil
+          source = operation == "remove" ? .main : CodexThreadSource(change["value"])
         }
       default: break  // Transcript/tool/history patches are deliberately not retained.
       }
@@ -639,7 +648,7 @@ private final class CodexIPCObserver: @unchecked Sendable {
         }
         // The broker staying alive does not prove that a particular renderer still
         // owns a quiet thread. Require renewed runtime evidence for old active states.
-        for (key, var projection) in self.projections {
+        for (key, var projection) in self.projections where !projection.isGuardian {
           let age = Date().timeIntervalSince(projection.lastEvent)
           if projection.record(at: date).state.isActive && age > 45 {
             self.requestResync(id: projection.id, host: projection.host)
@@ -649,7 +658,9 @@ private final class CodexIPCObserver: @unchecked Sendable {
             self.requestResync(id: projection.id, host: projection.host)
           }
         }
-        let records = self.projections.values.map { $0.record(at: date) }
+        let records = self.projections.values.compactMap {
+          $0.isGuardian ? nil : $0.record(at: date)
+        }
         continuation.resume(
           returning: .init(
             status: .init(
@@ -922,7 +933,9 @@ private final class CodexIPCObserver: @unchecked Sendable {
       // then retire the oldest inactive or invalid projection.
       let victim =
         subscribed.first { projections[$0] == nil }
-        ?? projections.filter { !$0.value.valid || !$0.value.record(at: Date()).state.isActive }
+        ?? projections.filter {
+          $0.value.isGuardian || !$0.value.valid || !$0.value.record(at: Date()).state.isActive
+        }
         .min { $0.value.lastEvent < $1.value.lastEvent }?.key
       guard let victim else { return }
       retireSubscription(victim)
@@ -984,16 +997,24 @@ private final class CodexIPCObserver: @unchecked Sendable {
     }
     defer { sqlite3_close(database) }
     sqlite3_busy_timeout(database, 100)
+    // Keep internal jobs from crowding real conversations out of the 64 subscription slots.
+    let hasSource =
+      sqlite3_table_column_metadata(
+        database, nil, "threads", "source", nil, nil, nil, nil, nil) == SQLITE_OK
+    let sql = """
+      SELECT id, \(hasSource ? "source" : "NULL") FROM threads
+      WHERE archived = 0 ORDER BY updated_at DESC LIMIT 256
+      """
     var statement: OpaquePointer?
-    guard
-      sqlite3_prepare_v2(
-        database,
-        "SELECT id FROM threads WHERE archived = 0 ORDER BY updated_at DESC LIMIT 64", -1,
-        &statement, nil) == SQLITE_OK
-    else { return [] }
+    guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
     defer { sqlite3_finalize(statement) }
     var ids: [String] = []
-    while sqlite3_step(statement) == SQLITE_ROW {
+    while ids.count < 64, sqlite3_step(statement) == SQLITE_ROW {
+      if let source = sqlite3_column_text(statement, 1),
+        CodexThreadSource(String(cString: source)) == .guardian
+      {
+        continue
+      }
       if let value = sqlite3_column_text(statement, 0) {
         let id = String(cString: value)
         if UUID(uuidString: id) != nil { ids.append(id) }

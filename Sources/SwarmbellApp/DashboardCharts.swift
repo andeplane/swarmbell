@@ -50,11 +50,17 @@ enum DashboardHistogramMode: String, CaseIterable, Identifiable {
 }
 
 struct DashboardLegend: View {
+  let byRole: Bool
   var body: some View {
     HStack(spacing: 18) {
-      entry("Working", color: .blue)
-      entry("Needs you", color: .orange)
-      entry("Active total", color: .secondary)
+      if byRole {
+        entry("Agents", color: .blue)
+        entry("Subagents", color: .purple)
+      } else {
+        entry("Working", color: .blue)
+        entry("Needs you", color: .orange)
+        entry("Active total", color: .secondary)
+      }
     }
     .font(.caption)
     .foregroundStyle(.secondary)
@@ -73,25 +79,65 @@ struct DashboardLegend: View {
 struct DashboardTimeSeries: View {
   let points: [AnalyticsPoint]
   let timeZone: TimeZone
+  @State private var byRole = true
   @State private var selected: AnalyticsPoint?
   private var showPointMarkers: Bool { points.filter { $0.active != nil }.count <= 3 }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
+      Picker("Group activity by", selection: $byRole) {
+        Text("Agents & subagents").tag(true)
+        Text("Status").tag(false)
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden().fixedSize()
       ViewThatFits(in: .horizontal) {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-          DashboardLegend().fixedSize(horizontal: true, vertical: false)
+          DashboardLegend(byRole: byRole).fixedSize(horizontal: true, vertical: false)
           Spacer(minLength: 16)
           selectedValue
         }
         VStack(alignment: .leading, spacing: 8) {
-          DashboardLegend()
+          DashboardLegend(byRole: byRole)
           selectedValue
         }
       }
       Chart {
         ForEach(points) { point in
-          if let working = point.working {
+          if point.active == nil, let end = point.bucketEnd {
+            RectangleMark(xStart: .value("Time", point.timestamp), xEnd: .value("Time", end))
+              .foregroundStyle(Color.secondary.opacity(0.12))
+              .accessibilityLabel("No observation")
+          }
+          if byRole, let total = point.active, point.activeSubagents == nil,
+            let end = point.bucketEnd
+          {
+            RectangleMark(
+              xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
+              yStart: .value("Active", 0.0), yEnd: .value("Active", total)
+            )
+            .foregroundStyle(Color.secondary)
+            .accessibilityLabel("Recorded activity without a role breakdown")
+            .accessibilityValue(Text(total, format: .number.precision(.fractionLength(1))))
+          } else if byRole, let main = point.activeAgents, let children = point.activeSubagents,
+            let end = point.bucketEnd
+          {
+            RectangleMark(
+              xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
+              yStart: .value("Active", 0.0), yEnd: .value("Active", main)
+            )
+            .foregroundStyle(Color.blue)
+            .accessibilityLabel("Agents")
+            .accessibilityValue(Text(main, format: .number.precision(.fractionLength(1))))
+            RectangleMark(
+              xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
+              yStart: .value("Active", main), yEnd: .value("Active", main + children)
+            )
+            .foregroundStyle(Color.purple)
+            .accessibilityLabel("Subagents")
+            .accessibilityValue(Text(children, format: .number.precision(.fractionLength(1))))
+          }
+          if !byRole, let working = point.working {
             LineMark(
               x: .value("Time", point.timestamp), y: .value("Working", working),
               series: .value("Segment", "working-\(point.segment)")
@@ -103,7 +149,7 @@ struct DashboardTimeSeries: View {
                 .foregroundStyle(Color.blue)
             }
           }
-          if let waiting = point.needsYou {
+          if !byRole, let waiting = point.needsYou {
             LineMark(
               x: .value("Time", point.timestamp), y: .value("Needs you", waiting),
               series: .value("Segment", "waiting-\(point.segment)")
@@ -115,7 +161,7 @@ struct DashboardTimeSeries: View {
                 .foregroundStyle(Color.orange)
             }
           }
-          if let active = point.active {
+          if !byRole, let active = point.active {
             LineMark(
               x: .value("Time", point.timestamp), y: .value("Active", active),
               series: .value("Segment", "active-\(point.segment)")
@@ -135,7 +181,7 @@ struct DashboardTimeSeries: View {
         }
       }
       .chartYScale(domain: 0...max(1, Double(points.map(\.peakActive).max() ?? 1)))
-      .chartYAxisLabel("Average confirmed agents")
+      .chartYAxisLabel("Average active agents")
       .chartXAxis {
         AxisMarks(values: .automatic(desiredCount: 6)) { value in
           AxisGridLine()
@@ -155,10 +201,11 @@ struct DashboardTimeSeries: View {
               case .active(let location):
                 let x = location.x - geometry[proxy.plotAreaFrame].origin.x
                 if let date: Date = proxy.value(atX: x) {
-                  selected = points.filter { $0.active != nil }.min {
-                    abs($0.timestamp.timeIntervalSince(date))
-                      < abs($1.timestamp.timeIntervalSince(date))
+                  selected = points.first {
+                    $0.timestamp <= date && date < ($0.bucketEnd ?? $0.timestamp)
                   }
+                } else {
+                  selected = nil
                 }
               case .ended: selected = nil
               }
@@ -166,9 +213,12 @@ struct DashboardTimeSeries: View {
         }
       }
       .frame(height: 230)
-      .accessibilityLabel("Confirmed active, working, and needs-you agent counts over time")
+      .accessibilityLabel(
+        byRole
+          ? "Active agents and subagents over time"
+          : "Working, needs you and total active over time")
       Text(
-        "Values are duration-weighted bucket averages. Breaks mean no reliable observation; unavailable sources are not treated as idle."
+        "Shaded periods have no observations. Gray bars show activity recorded without a role breakdown. Averages use observed time."
       )
       .font(.caption)
       .foregroundStyle(.secondary)
@@ -186,8 +236,16 @@ struct DashboardTimeSeries: View {
 
   private func selectionLabel(_ point: AnalyticsPoint) -> String {
     let time = DashboardFormat.date(point.timestamp, timeZone: timeZone, seconds: true)
+    guard let active = point.active else { return "\(time) · No observation" }
+    if byRole && point.activeSubagents == nil {
+      return "\(time) · \(DashboardFormat.number(active)) recorded · Role split unavailable"
+    }
+    if byRole, let main = point.activeAgents, let children = point.activeSubagents {
+      return
+        "\(time) · \(DashboardFormat.number(main)) agents · \(DashboardFormat.number(children)) subagents · \(DashboardFormat.number(active)) active"
+    }
     return
-      "\(time) · \(DashboardFormat.number(point.active ?? 0)) active · \(DashboardFormat.number(point.needsYou ?? 0)) need you"
+      "\(time) · \(DashboardFormat.number(active)) active · \(DashboardFormat.number(point.needsYou ?? 0)) need you"
   }
 }
 

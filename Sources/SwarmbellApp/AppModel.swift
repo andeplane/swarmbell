@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     monitor = AgentMonitor(
       providers: [
         ClaudeProvider(), CodexDesktopProvider(fallback: CodexProvider.local()), CursorProvider(),
-      ], history: store)
+      ], countSubagents: true, history: store)
     analyticsError = historyIssue
   }
 
@@ -177,7 +177,7 @@ final class AppModel: ObservableObject {
     if request == analyticsRequest { isLoadingAnalytics = false }
   }
 
-  var agents: [AgentRecord] { snapshot?.agents.filter { !$0.isSubagent } ?? [] }
+  var agents: [AgentRecord] { snapshot?.agents ?? [] }
   var attention: [AgentRecord] {
     agents.filter { $0.state == .needsYou && $0.freshness == .current }
   }
@@ -190,13 +190,10 @@ final class AppModel: ObservableObject {
   }
 
   var countsDescription: String {
-    guard let counts = snapshot?.counts else { return "Checking your agents…" }
-    if codexError != nil {
-      return counts.active == 0
-        ? "Live count unavailable"
-        : "\(counts.active) confirmed active · \(counts.needsYou) need you"
-    }
-    return "\(counts.active) active · \(counts.needsYou) need you"
+    guard let snapshot else { return "Checking your agents…" }
+    let counts = snapshot.counts
+    if codexError != nil && counts.active == 0 { return "Live count unavailable" }
+    return "\(snapshot.activeBreakdown) · \(counts.needsYou) need you"
   }
 }
 

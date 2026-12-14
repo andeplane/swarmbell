@@ -70,7 +70,8 @@ struct DashboardView: View {
             Divider()
             DashboardSection(
               title: "Agent activity",
-              detail: "A time series of confirmed work and attention across your selected sources."
+              detail:
+                "Activity across the selected sources may include estimates from local Codex events."
             ) {
               if report.timeSeries.contains(where: { $0.active != nil }) {
                 DashboardTimeSeries(points: report.timeSeries, timeZone: timeZone)
@@ -235,7 +236,7 @@ struct DashboardView: View {
       Spacer()
       if let snapshot = model.snapshot {
         Text(
-          "\(snapshot.counts.active) active · \(snapshot.counts.needsYou) need you"
+          "\(snapshot.activeBreakdown) · \(snapshot.counts.needsYou) need you"
         )
         .font(.subheadline.monospacedDigit()).fixedSize(horizontal: true, vertical: false)
       }
@@ -246,6 +247,7 @@ struct DashboardView: View {
 
   private var coverageTitle: String {
     guard let snapshot = model.snapshot else { return "Waiting for the first refresh" }
+    if snapshot.codexActivityEstimated { return "Partial coverage · Codex activity is estimated" }
     let connected = snapshot.providers.filter { $0.health != .unavailable }.count
     return snapshot.counts.incomplete
       ? "Partial coverage · \(connected) of \(snapshot.providers.count) harnesses reporting"

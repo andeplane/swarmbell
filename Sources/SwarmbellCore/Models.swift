@@ -122,10 +122,13 @@ public struct ProviderStatus: Codable, Equatable, Sendable {
   public var scope: String
   /// A collection failure that remains relevant when fallback data is available.
   public var collectionError: String?
+  /// Absent on older companions and sources with direct runtime signals.
+  public var activityEstimated: Bool?
 
   public init(
     harness: Harness, health: SourceHealth, message: String, checkedAt: Date,
-    observesAttention: Bool, scope: String = "local sessions", collectionError: String? = nil
+    observesAttention: Bool, scope: String = "local sessions", collectionError: String? = nil,
+    activityEstimated: Bool? = nil
   ) {
     self.harness = harness
     self.health = health
@@ -134,6 +137,7 @@ public struct ProviderStatus: Codable, Equatable, Sendable {
     self.observesAttention = observesAttention
     self.scope = scope
     self.collectionError = collectionError
+    self.activityEstimated = activityEstimated
   }
 }
 
@@ -169,6 +173,25 @@ public struct MonitorSnapshot: Codable, Sendable {
   public var agents: [AgentRecord]
   public var refreshTiming: RefreshTiming? = nil
   public var historyError: String? = nil
+
+  public var codexActivityEstimated: Bool {
+    providers.contains { $0.harness == .codex && $0.activityEstimated == true }
+  }
+
+  public var activeSubagents: Int {
+    agents.filter { $0.isSubagent && $0.freshness == .current && $0.state.isActive }.count
+  }
+
+  public var activeBreakdown: String {
+    let main = activeAgents
+    let children = activeSubagents
+    return
+      "\(main) \(main == 1 ? "agent" : "agents") · \(children) \(children == 1 ? "subagent" : "subagents")"
+  }
+
+  public var activeAgents: Int {
+    agents.filter { !$0.isSubagent && $0.freshness == .current && $0.state.isActive }.count
+  }
 }
 
 public protocol AgentProvider: Sendable {

@@ -51,7 +51,7 @@ public actor AgentMonitor {
     refreshTiming = timing
     historyError = nil
     if let history {
-      do { try await history.record(snapshot(), timing: timing) } catch {
+      do { try await history.record(snapshot(includingSubagents: true), timing: timing) } catch {
         historyError = "History could not be saved: \(error.localizedDescription)"
       }
     }
@@ -98,6 +98,10 @@ public actor AgentMonitor {
   }
 
   public func snapshot() -> MonitorSnapshot {
+    snapshot(includingSubagents: countSubagents)
+  }
+
+  private func snapshot(includingSubagents: Bool) -> MonitorSnapshot {
     let rows = agents.values.filter {
       !InternalSessions.isMemoryObserver(workspace: $0.workspace)
     }.sorted {
@@ -107,7 +111,7 @@ public actor AgentMonitor {
       if $0.changedAt != $1.changedAt { return $0.changedAt > $1.changedAt }
       return $0.id < $1.id
     }
-    let included = rows.filter { countSubagents || !$0.isSubagent }
+    let included = rows.filter { includingSubagents || !$0.isSubagent }
     let current = included.filter { $0.freshness == .current }
     let providerStates = statuses.values.sorted { $0.harness.rawValue < $1.harness.rawValue }
     let uncertain = included.filter { $0.freshness != .current || $0.state == .unknown }.count

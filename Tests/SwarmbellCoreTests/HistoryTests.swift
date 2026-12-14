@@ -226,3 +226,74 @@ private func recordHistory(
   try database.rows("SELECT id FROM attention_episodes") { _ in legacyCount += 1 }
   #expect(legacyCount == 1)
 }
+
+@Test func subagentsContributeToBothTotalsAndRoleBreakdown() async throws {
+  let url = historyURL()
+  defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+  let store = try HistoryStore(url: url)
+  let base = historyDate("2026-11-15T12:00:00Z")
+  for offset in [0, 5, 10] {
+    let date = base.addingTimeInterval(Double(offset))
+    var frame = historySnapshot(date)
+    var child = AgentRecord(
+      harness: .claudeCode, sessionID: "child", title: "Child",
+      state: offset == 0 ? .needsYou : .idle, lastSeen: date, isSubagent: true)
+    frame.agents.append(child)
+    child.sessionID = "stale"
+    child.state = .working
+    child.freshness = .stale
+    frame.agents.append(child)
+    #expect(frame.activeAgents == 1)
+    #expect(frame.activeSubagents == (offset == 0 ? 1 : 0))
+    frame.counts.active += frame.activeSubagents
+    frame.counts.needsYou += frame.activeSubagents
+    try await store.record(
+      frame, timing: .init(startedAt: date, durationMilliseconds: 1, providers: []))
+  }
+  for source: Harness? in [nil, .claudeCode] {
+    let full = try await store.report(from: base, to: base.addingTimeInterval(120), harness: source)
+    #expect(full.summary.peakActiveAgents == 2)
+    #expect(full.summary.workingAgentSeconds == 10)
+    #expect(full.summary.waitingAgentSeconds == 5)
+    #expect(full.timeSeries[0].activeAgents == 1)
+    #expect(full.timeSeries[0].activeSubagents == 0.5)
+    #expect(full.timeSeries[1].activeSubagents == nil)
+    let edge = try await store.report(
+      from: base.addingTimeInterval(1), to: base.addingTimeInterval(4), harness: source)
+    #expect(edge.timeSeries.first?.activeSubagents == 1)
+    #expect(edge.timeSeries.first?.active == 2)
+  }
+}
+
+@Test func historyDistinguishesLegacyActivityFromMeasuredZeroSubagents() async throws {
+  let url = historyURL()
+  defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+  let store = try HistoryStore(url: url)
+  let db = try HistoryDatabase(url: url)
+  let base = historyDate("2026-11-15T12:00:00Z")
+  let start = base.timeIntervalSince1970
+  // Simulate an older collector writing the same database without role measurements.
+  try db.execute("INSERT INTO monitor_minutes_v3 VALUES(?,5,0,5,0,5,1)", [.number(start)])
+  try db.execute(
+    "INSERT INTO activity_minutes_v3 VALUES(?,'claudeCode',5,0,5,5,1)", [.number(start)])
+  try db.execute(
+    "INSERT INTO monitor_intervals_v3 VALUES(?,?,1,0,1,0,1)", [.number(start), .number(start + 5)])
+  try db.execute(
+    "INSERT INTO activity_intervals_v3 VALUES(?,?,'claudeCode',1,0,1,1)",
+    [.number(start), .number(start + 5)])
+  for offset in [10, 15, 60, 65] {
+    try await recordHistory(store, base.addingTimeInterval(Double(offset)), state: .idle)
+  }
+  for source: Harness? in [nil, .claudeCode] {
+    let full = try await store.report(from: base, to: base.addingTimeInterval(120), harness: source)
+    #expect(full.timeSeries[0].active == 0.5)
+    #expect(full.timeSeries[0].activeSubagents == nil)
+    #expect(full.timeSeries[1].activeSubagents == 0)
+    let old = try await store.report(from: base, to: base.addingTimeInterval(4), harness: source)
+    #expect(old.timeSeries.first?.active == 1)
+    #expect(old.timeSeries.first?.activeSubagents == nil)
+    let new = try await store.report(
+      from: base.addingTimeInterval(11), to: base.addingTimeInterval(14), harness: source)
+    #expect(new.timeSeries.first?.activeSubagents == 0)
+  }
+}

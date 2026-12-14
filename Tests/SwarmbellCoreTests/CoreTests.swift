@@ -342,3 +342,32 @@ func cursorStopStatuses(status: String, expected: AgentState) {
   let threads = try await reader.loadedThreads()
   #expect(String(decoding: threads, as: UTF8.self) == "[]")
 }
+
+@Test func liveAgentAndSubagentCountsAgreeWithHistoryRegardlessOfCLIFlag() async throws {
+  let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: directory) }
+  let store = try HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+  let source = SequenceProvider(
+    .claudeCode,
+    [
+      try ClaudeProvider.decode(
+        bytes(
+          """
+          [{"sessionId":"main","state":"working"},
+           {"sessionId":"child","kind":"subagent","state":"blocked"}]
+          """), at: instant)
+    ])
+  let app = AgentMonitor(providers: [source], countSubagents: true, history: store)
+  let cli = AgentMonitor(providers: [source], history: store)
+  let snapshot = await app.refresh(at: instant)
+  #expect(snapshot.counts.active == 2)
+  #expect(snapshot.counts.needsYou == 1)
+  #expect(snapshot.activeBreakdown == "1 agent · 1 subagent")
+  let standalone = await cli.refresh(at: instant.addingTimeInterval(5))
+  #expect(standalone.counts.active == 1)
+  let report = try await store.report(from: instant, to: instant.addingTimeInterval(10))
+  #expect(report.timeSeries.first?.bucketEnd == instant.addingTimeInterval(10))
+  #expect(report.timeSeries.first?.activeSubagents == 1)
+  #expect(report.timeSeries.first?.activeAgents == 1)
+  #expect(report.summary.meanActiveAgents == 2)
+}

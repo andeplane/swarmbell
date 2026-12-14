@@ -14,7 +14,7 @@ struct PhoneStatisticsReportSections: View {
       Text("Agent activity")
     } footer: {
       Text(
-        "Duration-weighted averages. Breaks are unobserved time; unavailable sources are never counted as idle."
+        "Averages use observed time. Shading marks missing observations. Gray bars have no role breakdown. Codex activity may be estimated."
       )
     }
     Section {

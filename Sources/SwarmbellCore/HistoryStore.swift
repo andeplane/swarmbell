@@ -103,6 +103,20 @@ final class HistoryDatabase: @unchecked Sendable {
       """)
     try execute(
       "CREATE TABLE IF NOT EXISTS history_metadata(key TEXT PRIMARY KEY,value BLOB NOT NULL)")
+    // Separate tables preserve older writers. Record zero as a measurement so
+    // a missing row never implies that the collector observed no subagents.
+    try execute(
+      """
+      CREATE TABLE IF NOT EXISTS role_minutes(
+        minute REAL NOT NULL,harness TEXT NOT NULL,active_seconds REAL NOT NULL,observed_seconds REAL NOT NULL,
+        PRIMARY KEY(minute,harness))
+      """)
+    try execute(
+      """
+      CREATE TABLE IF NOT EXISTS role_intervals(
+        start_at REAL NOT NULL,end_at REAL NOT NULL,harness TEXT NOT NULL,active_count INTEGER NOT NULL,
+        PRIMARY KEY(start_at,end_at,harness))
+      """)
     try execute("PRAGMA user_version=3")
   }
   deinit { sqlite3_close(handle) }
@@ -247,7 +261,7 @@ public actor HistoryStore {
         }
       }
       for source in snapshot.providers {
-        let rows = snapshot.agents.filter { $0.harness == source.harness && !$0.isSubagent }
+        let rows = snapshot.agents.filter { $0.harness == source.harness }
         let current = rows.filter { $0.freshness == .current }
         let duration = timing.providers.first { $0.harness == source.harness }?.durationMilliseconds
         try database.execute(
@@ -300,10 +314,10 @@ public actor HistoryStore {
     let duration = before.map { after.timestamp.timeIntervalSince($0.timestamp) } ?? 0
     let contiguous = duration > 0 && duration <= 15
     let left = Dictionary(
-      (before?.agents ?? []).filter { !$0.child }.map { ($0.key, $0) },
+      (before?.agents ?? []).map { ($0.key, $0) },
       uniquingKeysWith: { a, _ in a })
     let right = Dictionary(
-      after.agents.filter { !$0.child }.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+      after.agents.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
     let oldSources = Dictionary(
       (before?.providers ?? []).map { ($0.harness, $0) }, uniquingKeysWith: { a, _ in a })
     let newSources = Dictionary(
@@ -331,6 +345,25 @@ public actor HistoryStore {
           let rows = usable.filter { $0.harness == harness }
           let working = rows.filter { $0.state == .working }.count
           let waiting = rows.filter { $0.state == .needsYou }.count
+          let children = rows.filter { $0.child && $0.state.isActive }.count
+          if valid {
+            try database.execute(
+              "INSERT OR IGNORE INTO role_intervals VALUES(?,?,?,?)",
+              [
+                .number(before.timestamp.timeIntervalSince1970), .number(end),
+                .text(harness.rawValue), .integer(children),
+              ])
+            try database.execute(
+              """
+              INSERT INTO role_minutes VALUES(?,?,?,?) ON CONFLICT(minute,harness) DO UPDATE SET
+              active_seconds=active_seconds+excluded.active_seconds,
+              observed_seconds=observed_seconds+excluded.observed_seconds
+              """,
+              [
+                .number(minute), .text(harness.rawValue), .number(Double(children) * seconds),
+                .number(seconds),
+              ])
+          }
           let healthy =
             valid && oldSources[harness]?.health == .healthy
             && newSources[harness]?.health == .healthy && oldSources[harness]?.attention == true

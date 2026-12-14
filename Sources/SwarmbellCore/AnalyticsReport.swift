@@ -3,6 +3,7 @@ import Foundation
 
 private struct AnalyticsAccumulator: Sendable {
   var observed = 0.0, work = 0.0, wait = 0.0, available = 0.0, healthy = 0.0, complete = 0.0
+  var children = 0.0, roleCoverage = 0.0
   var peak = 0, samples = 0, episodes = 0
   var mean: Double { observed > 0 ? (work + wait) / observed : 0 }
   mutating func add(_ other: Self, fraction: Double = 1) {
@@ -12,6 +13,8 @@ private struct AnalyticsAccumulator: Sendable {
     available += other.available * fraction
     healthy += other.healthy * fraction
     complete += other.complete * fraction
+    children += other.children * fraction
+    roleCoverage += other.roleCoverage * fraction
     peak = max(peak, other.peak)
   }
 }
@@ -82,11 +85,21 @@ extension HistoryStore {
     var values: [SQLValue] = [.number(interiorStart), .number(interiorEnd)]
     if let harness {
       sql =
-        "SELECT minute,available_seconds,healthy_seconds,working_seconds,waiting_seconds,available_seconds,peak_active FROM activity_minutes_v3 WHERE minute>=? AND minute<? AND harness=? ORDER BY minute"
+        """
+        SELECT a.minute,a.available_seconds,a.healthy_seconds,a.working_seconds,a.waiting_seconds,
+               a.available_seconds,a.peak_active,s.active_seconds,s.observed_seconds
+        FROM activity_minutes_v3 a LEFT JOIN role_minutes s USING(minute,harness)
+        WHERE a.minute>=? AND a.minute<? AND a.harness=? ORDER BY a.minute
+        """
       values.append(.text(harness.rawValue))
     } else {
       sql =
-        "SELECT minute,observed_seconds,complete_seconds,working_seconds,waiting_seconds,source_available_seconds,peak_active FROM monitor_minutes_v3 WHERE minute>=? AND minute<? ORDER BY minute"
+        """
+        SELECT m.minute,m.observed_seconds,m.complete_seconds,m.working_seconds,m.waiting_seconds,
+               m.source_available_seconds,m.peak_active,SUM(s.active_seconds),SUM(s.observed_seconds)
+        FROM monitor_minutes_v3 m LEFT JOIN role_minutes s USING(minute)
+        WHERE m.minute>=? AND m.minute<? GROUP BY m.minute ORDER BY m.minute
+        """
     }
     try database.rows(sql, values) { statement in
       let minute = sqlite3_column_double(statement, 0)
@@ -95,6 +108,8 @@ extension HistoryStore {
         work: sqlite3_column_double(statement, 3), wait: sqlite3_column_double(statement, 4),
         available: sqlite3_column_double(statement, 5),
         complete: sqlite3_column_double(statement, 2),
+        children: sqlite3_column_double(statement, 7),
+        roleCoverage: sqlite3_column_double(statement, 8),
         peak: Int(sqlite3_column_int(statement, 6)))
       consumeAnalyticsRange(
         start: minute, stop: minute + 60, item: item, total: &total, hours: &hours,
@@ -106,11 +121,21 @@ extension HistoryStore {
       var edgeValues: [SQLValue] = [.number(edgeStart - 15), .number(edgeStart), .number(edgeEnd)]
       if let harness {
         edgeSQL =
-          "SELECT start_at,end_at,available,healthy,working_count,waiting_count,available,working_count+waiting_count FROM activity_intervals_v3 WHERE start_at>=? AND end_at>? AND start_at<? AND harness=?"
+          """
+          SELECT a.start_at,a.end_at,a.available,a.healthy,a.working_count,a.waiting_count,
+                 a.available,a.working_count+a.waiting_count,s.active_count,s.active_count IS NOT NULL
+          FROM activity_intervals_v3 a LEFT JOIN role_intervals s USING(start_at,end_at,harness)
+          WHERE a.start_at>=? AND a.end_at>? AND a.start_at<? AND a.harness=?
+          """
         edgeValues.append(.text(harness.rawValue))
       } else {
         edgeSQL =
-          "SELECT start_at,end_at,observed,complete,working_count,waiting_count,available_count,working_count+waiting_count FROM monitor_intervals_v3 WHERE start_at>=? AND end_at>? AND start_at<?"
+          """
+          SELECT m.start_at,m.end_at,m.observed,m.complete,m.working_count,m.waiting_count,
+                 m.available_count,m.working_count+m.waiting_count,SUM(s.active_count),COUNT(s.harness)
+          FROM monitor_intervals_v3 m LEFT JOIN role_intervals s USING(start_at,end_at)
+          WHERE m.start_at>=? AND m.end_at>? AND m.start_at<? GROUP BY m.start_at
+          """
       }
       try database.rows(edgeSQL, edgeValues) { statement in
         let start = max(edgeStart, sqlite3_column_double(statement, 0))
@@ -122,6 +147,8 @@ extension HistoryStore {
           wait: sqlite3_column_double(statement, 5) * seconds,
           available: sqlite3_column_double(statement, 6) * seconds,
           complete: sqlite3_column_double(statement, 3) * seconds,
+          children: sqlite3_column_double(statement, 8) * seconds,
+          roleCoverage: sqlite3_column_double(statement, 9) * seconds,
           peak: Int(sqlite3_column_int(statement, 7)))
         consumeAnalyticsRange(
           start: start, stop: stop, item: item, total: &total, hours: &hours,
@@ -286,10 +313,15 @@ extension HistoryStore {
     let points = chart.enumerated().map { index, item -> AnalyticsPoint in
       if item.observed > 0 && gap { segment += 1 }
       gap = item.observed <= 0
+      // A bucket can straddle the upgrade or include observations from an older CLI.
+      // Only publish a split if every available provider-second has a role measurement.
+      let rolesKnown = item.observed > 0 && abs(item.roleCoverage - item.available) < 0.000001
       let length = min(width, end - (begin + Double(index) * width))
       return .init(
         timestamp: from.addingTimeInterval(Double(index) * width),
         active: item.observed > 0 ? item.mean : nil,
+        activeSubagents: rolesKnown ? item.children / item.observed : nil,
+        bucketEnd: from.addingTimeInterval(Double(index) * width + length),
         working: item.observed > 0 ? item.work / item.observed : nil,
         needsYou: item.observed > 0 ? item.wait / item.observed : nil,
         peakActive: item.peak, observedSeconds: item.observed,

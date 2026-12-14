@@ -14,7 +14,7 @@ struct AgentsView: View {
                 if model.isCurrent(at: context.date) {
                   LabeledContent(
                     "Active",
-                    value: "\(snapshot.counts.active)")
+                    value: snapshot.activeBreakdown)
                   LabeledContent("Needs you", value: "\(snapshot.counts.needsYou)")
                     .foregroundStyle(snapshot.counts.needsYou > 0 ? .orange : .primary)
                 } else {
@@ -96,7 +96,6 @@ struct AgentsView: View {
 
   private func filtered(_ snapshot: MonitorSnapshot) -> [AgentRecord] {
     snapshot.agents.filter { agent in
-      guard !agent.isSubagent else { return false }
       return query.isEmpty
         || [agent.title, agent.workspace ?? "", agent.harness.phoneName]
           .contains { $0.localizedCaseInsensitiveContains(query) }
@@ -115,8 +114,10 @@ struct AgentsView: View {
                 .frame(width: 26).accessibilityHidden(true)
               VStack(alignment: .leading, spacing: 5) {
                 Text(agent.title).font(.headline).lineLimit(3)
-                Text("\(agent.harness.phoneName) · \(agent.phoneProject)")
-                  .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                Text(
+                  "\(agent.isSubagent ? "Subagent · " : "")\(agent.harness.phoneName) · \(agent.phoneProject)"
+                )
+                .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 Text(agent.phoneState).font(.caption).foregroundStyle(.secondary)
               }
             }.padding(.vertical, 4)
@@ -141,7 +142,10 @@ struct ConnectionSummary: View {
         Text("Updated \(date.formatted(.relative(presentation: .named)))")
           .font(.caption).foregroundStyle(.secondary)
       }
-      if model.snapshot?.counts.incomplete == true {
+      if model.snapshot?.codexActivityEstimated == true {
+        Label("Codex activity is estimated. Approvals are unavailable.", systemImage: "clock")
+          .font(.caption).foregroundStyle(.secondary)
+      } else if model.snapshot?.counts.incomplete == true {
         Label("Partial source coverage", systemImage: "exclamationmark.triangle")
           .font(.caption).foregroundStyle(.secondary)
       }

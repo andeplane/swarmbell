@@ -38,6 +38,10 @@ struct MenuBarContent: View {
           .help("Refresh all sources")
           .accessibilityLabel("Refresh all sources")
         }
+        if model.snapshot?.codexActivityEstimated == true {
+          Label("Codex activity is estimated. Approvals are unavailable.", systemImage: "clock")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         if let error = model.codexError {
           Label {
             VStack(alignment: .leading, spacing: 3) {
@@ -63,7 +67,7 @@ struct MenuBarContent: View {
             if !model.working.isEmpty { section("Working", agents: model.working) }
             if model.attention.isEmpty && model.working.isEmpty && model.codexError == nil {
               Label(
-                "No confirmed active agents",
+                "No active agents observed",
                 systemImage: model.snapshot?.counts.incomplete == true
                   ? "questionmark.circle" : "pause.circle"
               )
@@ -238,8 +242,10 @@ struct AgentRow: View {
       VStack(alignment: .leading, spacing: 3) {
         Text(agent.title).font(.system(size: 13, weight: .medium)).lineLimit(2)
           .fixedSize(horizontal: false, vertical: true)
-        Text("\(agent.harness.displayName) · \(agent.projectName)")
-          .font(.caption).foregroundStyle(selected ? .primary : .secondary).lineLimit(1)
+        Text(
+          "\(agent.isSubagent ? "Subagent · " : "")\(agent.harness.displayName) · \(agent.projectName)"
+        )
+        .font(.caption).foregroundStyle(selected ? .primary : .secondary).lineLimit(1)
       }.layoutPriority(1)
       Spacer(minLength: 8)
       VStack(alignment: .trailing, spacing: 3) {

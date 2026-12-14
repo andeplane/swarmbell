@@ -9,49 +9,96 @@ enum PhoneHistogramMode: String, CaseIterable, Identifiable {
 
 struct PhoneStatisticsActivityChart: View {
   let points: [AnalyticsPoint]
+  @State private var byRole = true
   var body: some View {
     if points.contains(where: { $0.active != nil }) {
+      if points.contains(where: { $0.bucketEnd != nil }) {
+        Picker("Group activity by", selection: $byRole) {
+          Text("Agents & subagents").tag(true)
+          Text("Status").tag(false)
+        }
+        .pickerStyle(.segmented)
+      }
       Chart {
         ForEach(points) { point in
-          if let value = point.working {
-            LineMark(
-              x: .value("Time", point.timestamp), y: .value("Agents", value),
-              series: .value("Segment", "working-\(point.segment)")
-            )
-            .foregroundStyle(by: .value("State", "Working"))
-            .interpolationMethod(.stepEnd)
-            PointMark(x: .value("Time", point.timestamp), y: .value("Agents", value))
-              .foregroundStyle(by: .value("State", "Working")).symbolSize(8)
+          if point.active == nil, let end = point.bucketEnd {
+            RectangleMark(xStart: .value("Time", point.timestamp), xEnd: .value("Time", end))
+              .foregroundStyle(Color.secondary.opacity(0.12))
+              .accessibilityLabel("No observation")
           }
-          if let value = point.needsYou {
-            LineMark(
-              x: .value("Time", point.timestamp), y: .value("Agents", value),
-              series: .value("Segment", "waiting-\(point.segment)")
+          if byRole, let total = point.active, point.activeSubagents == nil,
+            let end = point.bucketEnd
+          {
+            RectangleMark(
+              xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
+              yStart: .value("Active", 0.0), yEnd: .value("Active", total)
             )
-            .foregroundStyle(by: .value("State", "Needs you"))
-            .interpolationMethod(.stepEnd)
-            PointMark(x: .value("Time", point.timestamp), y: .value("Agents", value))
-              .foregroundStyle(by: .value("State", "Needs you")).symbolSize(8)
-          }
-          if let value = point.active {
-            LineMark(
-              x: .value("Time", point.timestamp), y: .value("Agents", value),
-              series: .value("Segment", "active-\(point.segment)")
+            .foregroundStyle(by: .value("Role", "Unsplit"))
+            .accessibilityLabel("Recorded activity without a role breakdown")
+            .accessibilityValue(Text(total, format: .number.precision(.fractionLength(1))))
+          } else if byRole, let main = point.activeAgents, let children = point.activeSubagents,
+            let end = point.bucketEnd
+          {
+            RectangleMark(
+              xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
+              yStart: .value("Active", 0.0), yEnd: .value("Active", main)
             )
-            .foregroundStyle(by: .value("State", "Active total"))
-            .lineStyle(StrokeStyle(dash: [4, 3])).interpolationMethod(.stepEnd)
-            PointMark(x: .value("Time", point.timestamp), y: .value("Agents", value))
-              .foregroundStyle(by: .value("State", "Active total")).symbolSize(8)
+            .foregroundStyle(by: .value("Role", "Agents"))
+            .accessibilityLabel("Agents")
+            .accessibilityValue(Text(main, format: .number.precision(.fractionLength(1))))
+            RectangleMark(
+              xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
+              yStart: .value("Active", main), yEnd: .value("Active", main + children)
+            )
+            .foregroundStyle(by: .value("Role", "Subagents"))
+            .accessibilityLabel("Subagents")
+            .accessibilityValue(Text(children, format: .number.precision(.fractionLength(1))))
+          } else {
+            if let value = point.working {
+              LineMark(
+                x: .value("Time", point.timestamp), y: .value("Agents", value),
+                series: .value("Segment", "working-\(point.segment)")
+              )
+              .foregroundStyle(by: .value("State", "Working"))
+              .interpolationMethod(.stepEnd)
+              PointMark(x: .value("Time", point.timestamp), y: .value("Agents", value))
+                .foregroundStyle(by: .value("State", "Working")).symbolSize(8)
+            }
+            if let value = point.needsYou {
+              LineMark(
+                x: .value("Time", point.timestamp), y: .value("Agents", value),
+                series: .value("Segment", "waiting-\(point.segment)")
+              )
+              .foregroundStyle(by: .value("State", "Needs you"))
+              .interpolationMethod(.stepEnd)
+              PointMark(x: .value("Time", point.timestamp), y: .value("Agents", value))
+                .foregroundStyle(by: .value("State", "Needs you")).symbolSize(8)
+            }
+            if let value = point.active {
+              LineMark(
+                x: .value("Time", point.timestamp), y: .value("Agents", value),
+                series: .value("Segment", "active-\(point.segment)")
+              )
+              .foregroundStyle(by: .value("State", "Active total"))
+              .lineStyle(StrokeStyle(dash: [4, 3])).interpolationMethod(.stepEnd)
+              PointMark(x: .value("Time", point.timestamp), y: .value("Agents", value))
+                .foregroundStyle(by: .value("State", "Active total")).symbolSize(8)
+            }
           }
         }
       }
-      .chartForegroundStyleScale([
-        "Working": Color.blue, "Needs you": .orange, "Active total": .secondary,
-      ])
+      .chartForegroundStyleScale(mapping: { (series: String) in
+        switch series {
+        case "Subagents": Color.purple
+        case "Needs you": Color.orange
+        case "Active total", "Unsplit": Color.secondary
+        default: Color.blue
+        }
+      })
       .chartXAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
       .frame(height: 240).padding(.vertical, 8)
       .accessibilityLabel(
-        "Measured concurrent agents over time. Working, needs you, and active total. Gaps are not observed."
+        "Average active sessions over time. Gaps are unobserved."
       )
     } else {
       Text("Waiting for consecutive observations to establish activity intervals.")
