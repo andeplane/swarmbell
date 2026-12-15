@@ -68,3 +68,12 @@ import Testing
   #expect(modern.agents.filter(\.isSubagent).map(\.title).sorted() == ["Orbit", "guardian"])
   #expect(modern.agents.filter { !$0.isSubagent }.map(\.title) == ["Codex session"])
 }
+
+@Test func sessionTimestampPreservesFullDateWithAndWithoutFractions() throws {
+  let midnight = Date(timeIntervalSince1970: 1_735_689_600)
+  #expect(SessionTimestamp.parse("2025-01-01T00:00:00Z") == midnight)
+  #expect(SessionTimestamp.parse("2025-01-01T00:00:00.000Z") == midnight)
+  #expect(
+    SessionTimestamp.parse("2025-01-01T01:00:00.125+01:00") == midnight.addingTimeInterval(0.125))
+  #expect(SessionTimestamp.parse("00:00:00.125Z") == nil)
+}

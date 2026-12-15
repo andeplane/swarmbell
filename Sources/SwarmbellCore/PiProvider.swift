@@ -115,9 +115,7 @@ public struct PiProvider: AgentProvider {
       default: continue
       }
       guard
-        let time =
-          (try? Date(entry.timestamp, strategy: .iso8601.time(includingFractionalSeconds: true)))
-            ?? (try? Date(entry.timestamp, strategy: .iso8601)),
+        let time = SessionTimestamp.parse(entry.timestamp),
         (-5...180).contains(date.timeIntervalSince(time))
       else { return nil }
       // Pi also sets parentSession on a normal fork or clone.

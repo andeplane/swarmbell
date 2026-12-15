@@ -110,8 +110,7 @@ struct CodexSessionProvider: AgentProvider {
       default: continue
       }
       guard
-        let time = (try? Date(timestamp, strategy: .iso8601.time(includingFractionalSeconds: true)))
-          ?? (try? Date(timestamp, strategy: .iso8601)),
+        let time = SessionTimestamp.parse(timestamp),
         (-5...lifetime).contains(date.timeIntervalSince(time))
       else { return nil }
       return (state, time)
