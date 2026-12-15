@@ -2,6 +2,14 @@ name: Verify iPhone and StoreKit
 
 on:
   workflow_dispatch:
+    inputs:
+      device:
+        description: iPhone simulator for App Store screenshots
+        type: choice
+        options:
+          - iPhone-17-Pro
+          - iPhone-17-Pro-Max
+        default: iPhone-17-Pro
   push:
     branches: ['main']
     paths:
@@ -33,7 +41,9 @@ jobs:
           xcrun simctl list runtimes
           command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
       - name: Run local StoreKit tests and capture the review flow
-        run: scripts/review-iphone.sh "$RUNNER_TEMP/review"
+        env:
+          REVIEW_DEVICE: ${{ inputs.device || 'iPhone-17-Pro' }}
+        run: scripts/review-iphone.sh "$RUNNER_TEMP/review" "$REVIEW_DEVICE"
       - name: Retain clean simulator screens
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -69,7 +69,7 @@ Swarmbell is a read-only monitor. No Swarmbell account or sign-in is required. T
 3. For live sessions, download the free Mac app from https://swarmbell.ai/ on a Mac running macOS 13 or later. Use a supported coding tool with active sessions. Put the Mac and iPhone on the same local network. Open the Mac menu bar bell, then Settings > iPhone companion. Enable Share with paired iPhone and choose Pair iPhone.
 4. On iPhone, open Connection > Scan pairing code. Allow Local Network and Camera, or skip the camera by selecting Copy pairing link on Mac and Use a pairing link on iPhone. If the six digits on both devices match, choose Pair this iPhone on Mac. Invitations expire after two minutes. Check Agents and Statistics on iPhone.
 5. In Away, select an active run and start monitoring. Selecting multiple runs requires the one-time unlock. The Mac must remain awake with Swarmbell running. Availability of input requests depends on the coding tool. Activity-only sources cannot trigger an input alert.
-6. Optional iCloud delivery requires both devices to use the same iCloud account. Enable it while on the local network. The Mac encrypts limited status data before uploading it to the user’s private CloudKit database. Notifications are optional. The iPhone shows details after opening. Apple Watch and widgets show cached counts with an observation time.
+6. Optional iCloud delivery requires both devices to use the same iCloud account. While on the same local network, turn on Settings > Away > Allow Away via iCloud on the Mac. On iPhone, before starting a watch, select a run under Away and enable Deliver using iCloud. Tap Send test alert and allow notifications to verify delivery. The Mac encrypts limited status data before uploading it to the user’s private CloudKit database. Notifications are optional. The iPhone shows details after opening. Apple Watch and widgets show cached counts with an observation time.
 ```
 
 ### In-App Purchase review notes
@@ -79,6 +79,8 @@ On iPhone, open Away > Swarmbell Away. The offer explains the one-time purchase 
 ```
 
 ## Release checks
+
+The [iPhone review workflow](../.github/workflows/review-iphone.yml) captures the medium iPhone display on pushes. Choose `iPhone-17-Pro-Max` in Run workflow for the large display. Download the `iphone-review` artifact from each run. Use the sixth image only for private purchase review because it includes a test price.
 
 - Check the existing app record, next build number, rights holder, age rating, territories, seller details and private App Review contact in App Store Connect. Keep personal details and credentials out of the repository. Confirm the account holder’s [Paid Apps Agreement](https://developer.apple.com/help/app-store-connect/manage-agreements/sign-and-update-agreements/), tax and banking status.
 - Publish the [support](../website/support.html) and [privacy](../website/privacy.html) pages and check both HTTPS URLs from outside the development environment. The store support URL and the contact link on the in-app support page both route to public GitHub issues. Verify an approved, monitored public contact and include any direct contact details required by [Apple’s support URL instructions](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) and local rules before submission. Confirm the in-app privacy link is easy to find per [§5.1.1](https://developer.apple.com/app-store/review/guidelines/#privacy).
