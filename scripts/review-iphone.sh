@@ -28,7 +28,13 @@ xcodebuild test -project apps/ios/Swarmbell.xcodeproj -scheme Swarmbell \
   >"$out/test.log" 2>&1 &
 build_pid=$!
 count=0
+last_report=$SECONDS
 while kill -0 "$build_pid" 2>/dev/null; do
+  if (( SECONDS - last_report >= 45 )); then
+    echo "Simulator check has captured $count screens"
+    tail -3 "$out/test.log" | cut -c1-240
+    last_report=$SECONDS
+  fi
   if [[ -z "${folder:-}" || ! -d "$folder" ]]; then
     folder="$(xcrun simctl get_app_container "$id" dev.andeplane.AgentBeacon data 2>/dev/null || true)"
   fi

@@ -81,6 +81,26 @@ can leave encrypted data in iCloud beyond the read window. Retry when online.
 
 ### Verification for 1.0
 
+The private database needs these record types in both CloudKit environments.
+The record names are stable inside each device's own custom zone.
+
+| Record type | Record name | Field | CloudKit type |
+| --- | --- | --- | --- |
+| `AwayStatus` | `latest` | `sealed` | Bytes |
+| `AwayAlert` | `bell` | `pulse` | Bytes |
+
+Use [CloudKit Console](https://icloud.developer.apple.com/) to check the schema
+in development, exercise the paired test alert, then deploy the reviewed schema
+for the Swarmbell container to production. Check the production environment
+again with the Developer ID build and TestFlight. The phone subscribes to
+creation and updates of `AwayAlert` in its zone. Avoid adding public data,
+user-readable titles or paths to either record.
+
+Run `scripts/review-iphone.sh` on a Mac with XcodeGen and an iOS simulator
+runtime to exercise the local StoreKit catalog, import tests and screenshot
+flow. The script creates and removes a separate simulator. Its sixth image
+is for the private in-app purchase review field.
+
 The earlier device results below cover the versions named there. Verify these
 paths separately against the actual release builds before claiming readiness.
 
