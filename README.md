@@ -8,6 +8,8 @@ Formerly Agent Beacon. The app, Swift modules and command-line tools are now Swa
 
 [Download Swarmbell for macOS](https://github.com/andeplane/swarmbell/releases/latest/download/Swarmbell-macOS-universal.zip) — macOS 13+, Apple silicon and Intel. Free during testing. The build is Developer ID signed and notarized by Apple; [read the installation and upgrade instructions](docs/install.md).
 
+From 0.8.0, Swarmbell checks GitHub for new releases once a day. Open the bell to download an update or skip that version. **Settings → Software updates** lets you check manually or disable daily checks. You choose when to replace the app.
+
 Try the browser demo at [swarmbell.ai](https://swarmbell.ai). It uses labelled example data, never a visitor's local agents.
 
 ## Build and run

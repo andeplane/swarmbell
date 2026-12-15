@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 struct MenuBarContent: View {
   @ObservedObject var model: AppModel
+  @ObservedObject var updates: SoftwareUpdates
   @State private var measuredHeights: [MenuMeasuredRegion: CGFloat] = [:]
   @State private var availableScreenHeight: CGFloat = 800
   var openSwitcher: () -> Void
@@ -94,6 +95,10 @@ struct MenuBarContent: View {
       .frame(height: scrollHeight)
       Divider()
       VStack(spacing: 8) {
+        if let version = updates.prompt {
+          UpdatePrompt(version: version, skip: { updates.skip(version) })
+          Divider()
+        }
         Button(action: openSwitcher) {
           HStack {
             Text("Show all agents")
@@ -323,8 +328,10 @@ struct AgentRowButtonStyle: ButtonStyle {
 
 struct SwarmbellSettingsView: View {
   @ObservedObject var model: AppModel
+  let updates: SoftwareUpdates
   var body: some View {
     Form {
+      UpdateSettings(updates: updates)
       CompanionSettingsSection(sharing: model.companion)
       Section("Quick switcher") {
         Picker("Global shortcut", selection: $model.shortcut) {

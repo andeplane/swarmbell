@@ -20,6 +20,7 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
   NSPopoverDelegate
 {
   private let model = AppModel()
+  private let updates = SoftwareUpdates()
   private let shortcut = GlobalShortcut()
   private var switcher: QuickSwitcherController!
   private var statusItem: NSStatusItem!
@@ -28,6 +29,7 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
   private var settingsWindow: NSWindow?
   private var previousApplication: NSRunningApplication?
   private var statusSubscription: AnyCancellable?
+  private var updateSubscription: AnyCancellable?
   private var popoverGeometrySubscriptions: [AnyCancellable] = []
   private var constrainingPopover = false
 
@@ -57,11 +59,15 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     popover.contentViewController = NSHostingController(
       rootView: MenuBarContent(
         model: model,
+        updates: updates,
         openSwitcher: { [weak self] in self?.showSwitcherFromPopover() },
         openDashboard: { [weak self] in self?.showDashboard() },
         openSettings: { [weak self] in self?.showSettings() },
         close: { [weak self] in self?.popover.performClose(nil) }))
     statusSubscription = model.$snapshot.sink { [weak self] _ in
+      Task { @MainActor in self?.updateStatusItem() }
+    }
+    updateSubscription = updates.objectWillChange.sink { [weak self] in
       Task { @MainActor in self?.updateStatusItem() }
     }
     shortcut.onTrigger = { [weak self] in
@@ -72,6 +78,7 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     registerShortcut()
     updateStatusItem()
     model.start()
+    updates.schedule()
     if CommandLine.arguments.contains("--show-dashboard") {
       showDashboard()
     } else if CommandLine.arguments.contains("--show-switcher") {
@@ -88,6 +95,7 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    updates.stop()
     model.stop()
     shortcut.unregister()
     if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
@@ -178,6 +186,9 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
       withTitle: "About Swarmbell",
       action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
     about.target = NSApp
+    let check = applicationMenu.addItem(
+      withTitle: "Check for Updates…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
+    check.target = self
     applicationMenu.addItem(.separator())
     let agents = applicationMenu.addItem(
       withTitle: "Show Agent Menu", action: #selector(showAgentMenu(_:)), keyEquivalent: "m")
@@ -237,6 +248,10 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
   }
 
   @objc private func openSettingsFromMenu(_ sender: Any?) { showSettings() }
+  @objc private func checkForUpdates(_ sender: Any?) {
+    showSettings()
+    Task { await updates.check() }
+  }
   @objc private func showAgentMenu(_ sender: Any?) {
     switcher?.hide(restoreFocus: false)
     if !popover.isShown { togglePopover() }
@@ -246,14 +261,16 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
   private func updateStatusItem() {
     guard let button = statusItem?.button else { return }
     let codexError = model.codexError
+    let bell = updates.prompt == nil ? "bell" : "bell.badge"
+    let updateNotice = updates.prompt.map { " Swarmbell \($0.string) is available." } ?? ""
     button.image = NSImage(
-      systemSymbolName: codexError == nil ? "bell" : "exclamationmark.triangle",
+      systemSymbolName: codexError == nil ? bell : "exclamationmark.triangle",
       accessibilityDescription: nil)
     button.image?.isTemplate = true
     guard let snapshot = model.snapshot else {
       button.title = " …"
-      button.toolTip = "Swarmbell — checking your agents"
-      button.setAccessibilityLabel("Swarmbell, checking your agents")
+      button.toolTip = "Swarmbell — checking your agents" + updateNotice
+      button.setAccessibilityLabel("Swarmbell, checking your agents" + updateNotice)
       return
     }
     let counts = snapshot.counts
@@ -261,8 +278,8 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
       let message =
         "Swarmbell, live count unavailable. Codex desktop status unavailable. \(codexError)"
       button.title = " —"
-      button.toolTip = message
-      button.setAccessibilityLabel(message)
+      button.toolTip = message + updateNotice
+      button.setAccessibilityLabel(message + updateNotice)
       return
     }
     let active = !snapshot.estimatedSources.isEmpty ? " ≈\(counts.active)" : " \(counts.active)"
@@ -293,8 +310,8 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     } else {
       text = status + (counts.incomplete ? " Partial source coverage. Activity may be higher." : "")
     }
-    button.toolTip = text
-    button.setAccessibilityLabel(text)
+    button.toolTip = text + updateNotice
+    button.setAccessibilityLabel(text + updateNotice)
   }
 
   private func registerShortcut() { model.shortcutMessage = shortcut.register(model.shortcut) }
@@ -333,7 +350,8 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         styleMask: [.titled, .closable], backing: .buffered, defer: false)
       window.title = "Swarmbell Settings"
       window.isReleasedWhenClosed = false
-      window.contentView = NSHostingView(rootView: SwarmbellSettingsView(model: model))
+      window.contentView = NSHostingView(
+        rootView: SwarmbellSettingsView(model: model, updates: updates))
       window.center()
       settingsWindow = window
     }

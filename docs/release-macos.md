@@ -34,3 +34,14 @@ For a failed notarization, check the Actions run for the Apple submission ID
 and diagnostic log. To retry an unpublished release, rerun the workflow for the
 same tag. GitHub draft releases remain private until both verified assets have
 uploaded.
+
+## Mac update prompts
+
+Swarmbell 0.8.0 and newer check the public GitHub Releases API for this
+repository. The release must be the latest stable release, use a numeric
+`vMAJOR.MINOR.PATCH` tag and include an uploaded, nonempty
+`Swarmbell-macOS-universal.zip`. Publish only after verifying the signed
+archive. Keep the tag in sync with `CFBundleShortVersionString` and the
+version in `CodexProvider.swift`. The app constructs download and release
+notes links from the validated version. No appcast, additional signing key
+or website deployment is required for subsequent updates.

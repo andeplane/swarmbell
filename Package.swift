@@ -17,6 +17,7 @@ let package = Package(
     .executableTarget(name: "SwarmbellCLI", dependencies: ["SwarmbellCore"]),
     .executableTarget(
       name: "SwarmbellApp", dependencies: ["SwarmbellCore", "SwarmbellCompanion"]),
+    .testTarget(name: "SwarmbellAppTests", dependencies: ["SwarmbellApp"]),
     .testTarget(name: "SwarmbellCoreTests", dependencies: ["SwarmbellCore"]),
     .testTarget(name: "SwarmbellCompanionTests", dependencies: ["SwarmbellCompanion"]),
   ],

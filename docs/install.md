@@ -14,6 +14,27 @@ The universal download supports Apple silicon and Intel Macs. Get it from
 The build is Developer ID signed and notarized by Apple. The GitHub release
 includes a SHA-256 checksum for the ZIP. You can also build from source.
 
+## Updating Swarmbell
+
+If you have 0.7.1 or earlier, download the latest build once to get update prompts.
+Starting with 0.8.0, the Mac app checks GitHub for the latest stable release once
+a day while running. A small badge appears on the menu bar bell when a newer
+version is available. Source warnings take priority over the badge. The update
+itself appears at the bottom of the menu and never changes your agent counts.
+
+- **Download** opens the version-specific ZIP in your browser. Quit Swarmbell,
+  unzip the download, replace the existing app in the same folder and reopen it.
+  Keeping the same path preserves the links used by your installed observers.
+- **Skip Version** hides the prompt until the next release. The download and
+  release notes remain available in **Settings → Software updates**.
+- **Check Now** works even with **Check for updates daily** turned off.
+
+The app asks GitHub for public release information without an account. GitHub
+receives ordinary network information including your IP address. The request
+contains no session information, history or project data. Offline checks keep
+the last known offer and retry after an hour. The app never downloads files
+in the background, replaces itself or restarts your coding tools.
+
 ## Updating an existing Agent Beacon installation
 
 Quit the older app before starting Swarmbell so only one collector runs.
