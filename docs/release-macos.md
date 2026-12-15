@@ -25,6 +25,13 @@ Use the `macos-release` environment. Configure these environment secrets.
 | `DEVELOPER_ID_P12` | Base64-encoded, password-protected PKCS#12 containing the Developer ID Application certificate and its private key |
 | `DEVELOPER_ID_P12_PASSWORD` | Password for the PKCS#12 |
 | `APPLE_NOTARY_KEY` | Contents of an App Store Connect team API key (`.p8`) with the Developer role |
+| `SWARMBELL_AWAY_PROFILE_BASE64` | Base64 of the Developer ID provisioning profile for `local.agentbeacon.mac` with production CloudKit for `iCloud.dev.andeplane.Swarmbell`. Required for iCloud delivery. |
+
+Before publishing a build with Away delivery, verify the production CloudKit
+schema and check that the build log confirms the production profile. A download
+without the profile supports local sharing only. Never commit a provisioning
+profile. For a local signed build, set `SWARMBELL_AWAY_PROFILE` to the file path
+and `SWARMBELL_SIGNING_IDENTITY` to the matching certificate fingerprint.
 
 Set the environment variables `DEVELOPER_ID_SHA1` to the certificate's SHA-1
 fingerprint and `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER` to the App Store

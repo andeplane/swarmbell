@@ -1,6 +1,6 @@
-# Install the Swarmbell test build
+# Install Swarmbell for Mac
 
-The public test build is free. It requires macOS 13 or newer.
+The Mac app is free. It requires macOS 13 or newer.
 The universal download supports Apple silicon and Intel Macs. Get it from
 [swarmbell.ai](https://swarmbell.ai) or the [GitHub release](https://github.com/andeplane/swarmbell/releases).
 
@@ -44,9 +44,29 @@ pairing material remain in their existing locations. The renamed command-line
 helper is `swarmbell`; reinstall its Cursor observer from Settings after moving
 the app so hooks point to the new absolute path. The local upgrade may retain a compatibility alias at the older app/helper path for existing read-only consumers. Do not run both app copies.
 
-## Feedback and the test period
+## Optional iPhone companion
+
+The iPhone 1.0 release is pending. The Mac works on its own. If you’re testing
+the [iPhone source](../apps/ios/README.md), use matching Mac and iPhone builds
+on the same local network. Keep Swarmbell open on both devices.
+
+1. On the Mac, open **Settings → iPhone companion**, enable **Share with paired
+   iPhone** and choose **Pair iPhone…**. If an update requires Keychain access,
+   choose **Authorize sharing…** and review the macOS prompt.
+2. On iPhone, open **Connection → Scan pairing code**. Allow Local Network
+   access. To skip camera access, choose **Copy pairing link** on the Mac,
+   paste it under **Use a pairing link** on iPhone and tap **Pair with this Mac**.
+3. Compare the six digits on both devices. Choose **Pair this iPhone** on the
+   Mac only if they match. Choose **New code** if the two-minute invitation
+   expires. Older Mac builds use a shared code. Update both apps for individual
+   device approval.
+
+To revoke one phone, match its **Connection → Pairing ID** to the Mac’s list
+and choose **Remove…**. **Reset all pairings…** also revokes older shared
+codes. **Forget this Mac** clears the phone’s saved connection.
+
+## Feedback
 
 Report problems in [GitHub issues](https://github.com/andeplane/swarmbell/issues).
-Avoid posting private agent titles, paths, pairing QR codes, credentials or full
-transcripts. A possible US$2.99 price will be evaluated after the test period;
-there is no purchase, subscription or payment collection in this build.
+Avoid posting private agent titles, paths, pairing codes or links, credentials
+or full transcripts.

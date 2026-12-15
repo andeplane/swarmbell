@@ -1,12 +1,12 @@
 # Swarmbell
 
-A native Mac menu bar app that tracks coding agents and subagents across ten tools. Use the Statistics window to find unused overnight hours, see how long work waited for input and compare activity across tools. Collection and reporting stay on your Mac.
+A free Mac menu bar app that tracks coding agents and subagents across ten tools. Use Statistics to find unused overnight hours, see how long work waited for input and compare activity across tools. Your Mac collects activity and stores measurement history locally. Sharing with an iPhone is optional.
 
 Formerly Agent Beacon. The app, Swift modules and command-line tools are now Swarmbell. Existing bundle identifiers, local storage, Keychain entries and transport identifiers remain compatible with earlier installations.
 
-## Download the test build
+## Download for Mac
 
-[Download Swarmbell for macOS](https://github.com/andeplane/swarmbell/releases/latest/download/Swarmbell-macOS-universal.zip) — macOS 13+, Apple silicon and Intel. Free during testing. The build is Developer ID signed and notarized by Apple; [read the installation and upgrade instructions](docs/install.md).
+[Download Swarmbell for macOS](https://github.com/andeplane/swarmbell/releases/latest/download/Swarmbell-macOS-universal.zip) — macOS 13+, Apple silicon and Intel. The free build is Developer ID signed and notarized by Apple. See [installation and upgrades](docs/install.md).
 
 From 0.8.0, Swarmbell checks GitHub for new releases once a day. Open the bell to download an update or skip that version. **Settings → Software updates** lets you check manually or disable daily checks. You choose when to replace the app.
 
@@ -27,17 +27,19 @@ Look for the bell and two counts in the menu bar. The first includes working and
 
 Control–Option–Space opens a searchable quick switcher. Arrow keys move, Return activates the selected row, and Escape closes. The shortcut can be changed or disabled in Settings. Statistics is also accessible from the switcher. Command-W or the dashboard's Close button closes Statistics while collection continues. Command-Q quits the app, including collection. Hold Command and drag the menu bar item to reposition it.
 
-The downloadable test build is Developer ID signed and notarized by Apple. See [installation instructions](docs/install.md). It has no permanent Dock icon and does not install a login item automatically.
+Swarmbell has no permanent Dock icon and does not install a login item automatically.
 
 ## iPhone companion
 
-The source includes an iPhone app with the live agent list, needs-you grouping, source details and full read-only statistics. Custom dates, harness filters and comparisons query the Mac’s persisted history; older Macs retain week/month reports. The Mac remains the only collector. The iPhone is a read-only companion on the same local network; it does not run coding agents or answer approvals.
+The [iPhone 1.0 source](apps/ios/README.md) targets iOS 17+. The App Store release is pending. Check which sessions need input, compare working and waiting time, or open a saved report without pairing. Answer questions and approve work in the original Mac tool.
 
-In the Mac's Settings, enable **Share with paired iPhone** and choose **Pair iPhone…**. On the phone, open **Connection → Scan QR code** and scan the private code. Allow Local Network access and camera access when requested. Pairing is stored in each device's Keychain. Closing the Mac app or putting the phone app in the background ends the connection; stale counts are not displayed as live. Reset pairing on the Mac to invalidate earlier phones.
+On compatible builds, enable **Settings → iPhone companion → Share with paired iPhone** on the Mac, then choose **Pair iPhone…**. On the same local network, use **Connection → Scan pairing code** on iPhone. Compare the six digits on both devices before choosing **Pair this iPhone** on the Mac. Each new phone can be removed individually.
 
-Home Screen and Lock Screen widgets show last-known active and needs-you counts with observation age. A read-only Apple Watch app and watch-face complications receive those aggregates through the phone. Apple controls background refresh timing; these surfaces do not claim continuous live updates.
+**Away** lets you follow one active run for free. The planned **Swarmbell Away** purchase unlocks groups of runs, grouped alerts, saved settings and a recap for US$1.99 once. There’s no subscription. Tools that report activity alone can’t flag questions or approvals.
 
-A locally installed Mac bundle may be placed at `~/Applications/Swarmbell.app`. The iPhone project and physical-device build steps are in [apps/ios](apps/ios/README.md). See [the companion protocol and validation](docs/iphone-companion.md).
+Local monitoring requires the iPhone app to stay open on the Mac’s network. On iCloud-enabled builds, you can set up encrypted delivery for selected runs before leaving the network. Both devices need the same iCloud account and the Mac must stay awake with Swarmbell running. The standard source build of the Mac app supports local sharing only.
+
+Home Screen and Lock Screen widgets, Apple Watch and complications show dated last-known counts. Apple controls refresh timing. See [pairing, transport and verification](docs/iphone-companion.md) and the [App Store release checklist](docs/app-store.md).
 
 ## Current source coverage
 

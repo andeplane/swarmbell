@@ -6,33 +6,35 @@
 
 adaptive
 
-Native macOS menu-bar app and native iOS read-only companion.
+Native macOS menu bar app, read-only iPhone companion, widgets and Apple Watch.
 
 ## Stack
 
-Swift 6 core and command-line tools; an AppKit menu bar shell, SwiftUI views and Swift Charts dashboard. System SQLite stores refresh measurements locally.
+Swift 6 core and command-line tools, an AppKit menu bar shell, SwiftUI views and Swift Charts. SQLite stores refresh measurements locally. The iPhone app uses StoreKit for the optional purchase. Compatible builds can deliver encrypted updates through the user’s private CloudKit database.
 
 ## Users
 
-The user runs coding agents across Claude Code, Codex, and Cursor and needs to see their combined activity without checking each app individually.
+Developers run several coding agents in parallel across tools such as Claude Code, Codex and Cursor. They need to know which runs are still working and which need their input, especially when they step away from the Mac.
 
 ## Product Purpose
 
-Show active-agent and needs-you counts in the macOS menu bar. A click lists sessions with harness icons; selecting one opens its original conversation. A global shortcut opens a searchable Spotlight-like panel with needs-you sessions first.
+Show active-agent and needs-you counts in the macOS menu bar. A global shortcut opens a searchable panel with needs-you sessions first. Return to the original conversation where the tool supports it. Track how much time agents spend working or waiting. On iPhone, follow selected runs and decide when to return to the Mac.
 
 ## Operating Context
 
-Local macOS app. Approximately five-second refresh requested. The user chose a new repository under `~/projects/personal`; this project is `~/projects/personal/swarmbell`. The attached screenshot illustrates the existing crowded macOS menu bar; it contains no implementation instructions.
+The Mac observes existing sessions about every five seconds while awake. The iPhone shows live sessions and requests reports on the same local network while open. Widgets and Watch show dated counts. Selected runs can continue to report through iCloud on compatible builds when explicitly enabled before leaving the network.
 
 ## Capabilities and Constraints
 
-Monitor sessions already running in the three harnesses. Keep monitoring inside the app; no hosted backend. Native-thread activation is required. The user subsequently requested building and running the actual menu bar app immediately, plus persistent measurements on every refresh and a dashboard with time series, weekday/hour histograms, weekly/monthly ranges and actionable statistics. Parallel subagents were explicitly requested.
+Monitor sessions and identified subagents across [ten tools](README.md#current-source-coverage). Record each refresh and keep gaps visible in statistics. Pair locally with explicit confirmation on the Mac, allow revoking individual phones and keep remote delivery optional. The Mac encrypts limited status and recap data before sending it to iCloud. No Swarmbell account or operator-hosted relay is required.
 
-Chosen name: Swarmbell. Public site: swarmbell.ai; public source: andeplane/swarmbell. Free test downloads come first; a possible US$2.99 price remains undecided. The independent website takes its visual craft and pacing from Workalong without sharing its source or user data. Open decisions: how much child-agent detail belongs in the headline counts; whether a completed result should become an unread attention item; remote-host coverage; terminal preference; final global shortcut. Proposed defaults are documented as proposals, not confirmed preferences.
+## Launch experiment
+
+Keep the [Mac download](https://swarmbell.ai) and [source](https://github.com/andeplane/swarmbell) free. Offer iPhone 1.0 as a free download with monitoring for one run, reports, pairing and encryption included. Test whether people running several agents will pay US$1.99 once for **Swarmbell Away** to follow a group, combine alerts, save settings and review what changed. There is no subscription. Try advertising only after the Mac download, iPhone release and purchase are publicly available. See the [store submission draft](docs/app-store.md).
 
 ## Evidence on Hand
 
-ImageGen concept board with menu bar and quick-switcher surfaces. Native app and live Claude/Codex polling verified. Codex desktop observation uses a versioned private interface and remains partial. Cursor lifecycle contracts and safe setup are implemented; native attention and original-chat activation are not yet established across all three harnesses. Statistics uses real collected measurements, with source gaps and observation uncertainty retained.
+Native Mac app and live Claude/Codex polling verified. Codex desktop observation uses a versioned private interface and remains partial. Cursor lifecycle contracts and safe setup are implemented. Attention detection and original-chat activation vary by tool. Statistics uses real collected measurements and retains uncertainty. Earlier physical iPhone testing confirmed local agents. The [companion verification notes](docs/iphone-companion.md) separate that result from iPhone 1.0 pairing, purchase and delivery checks. Willingness to pay remains unproven.
 
 ## Product Principles
 

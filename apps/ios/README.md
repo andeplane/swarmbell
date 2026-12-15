@@ -1,21 +1,54 @@
 # Swarmbell for iPhone
 
-Native iOS 17+ read-only companion for the existing Swarmbell Mac collector.
-It receives live snapshots and read-only history reports through the paired,
-TLS-PSK encrypted local connection. Updated Macs support custom ranges up to
-366 days, harness filters and comparisons; older Macs retain seven-/thirty-day reports. It does not run another collector or submit
-agent approvals/actions. No sample agent data is included.
+The iOS 17+ companion reads sessions and statistics from the free Swarmbell
+Mac app. The Mac collects activity and opens conversations. Answer requests in
+the original coding tool. This guide describes the 1.0 source while the
+[App Store release](../../docs/app-store.md) is pending.
 
-Open Swarmbell Settings on the Mac, enable iPhone sharing, then scan the
-pairing QR code from the phone's Connection tab. A complete pairing link may
-also be pasted. The link is a secret granting read access; the phone stores it
-in its device-only, unlocked Keychain. Keep the Mac app running and allow Local
-Network access on iPhone. The companion reconnects when it returns to the
-foreground; stale data is marked and live counts are withheld after 15 seconds
-without an update. Widgets show last-known counts and their observation age. iOS schedules widget
-refreshes; there is no continuous background Mac connection or Internet relay.
+## Connect and review activity
 
-Generate and build from this directory:
+Follow the [pairing instructions](../../docs/install.md#optional-iphone-companion)
+on the same local network. Both devices store the approved credential in
+Keychain. Keep invitations private. The phone reconnects in the foreground,
+marks stale data and withholds live counts after 15 seconds without an update.
+
+- **Agents** lists sessions needing input first, plus source coverage and
+  details. **Agents → Offline reports** works without a Mac connection. Open a
+  Swarmbell JSON file up to 4 MiB or choose **Explore a fictional week**.
+  Neither feeds live counts. To create a file, use **Save week to Files** after
+  receiving a weekly report, or run `swarmbell --stats --days 7 > week.json`
+  on the Mac and transfer it privately. The phone export includes dates,
+  summary figures and weekday totals. The CLI report can contain more detail.
+- **Statistics** reads the Mac’s history over encrypted local transport.
+  Current Macs support custom ranges up to 366 days, harness filters and
+  comparisons. Older versions can supply week and month reports.
+
+## Monitor a run
+
+In **Away**, select a current run and choose how long to watch it (1–24 hours).
+Set an alert delay and choose whether to get an alert when every selected turn ends.
+Activity-only sources can’t detect requests for input. An ended turn can
+include a failure or a stop. **Stop monitoring** clears the recap and leaves
+the agents running.
+
+One run is free. **Away → Swarmbell Away** offers a one-time unlock for up to
+32 runs together, grouped alerts, saved duration and alert settings, and a
+recap of requests, resumptions and ended turns. The planned US price is $1.99.
+The app displays the local StoreKit price and includes **Restore Purchases**.
+
+Local monitoring gives in-app feedback while the phone app stays open on the
+Mac’s network. To test delivery away from home, use iCloud-enabled builds and
+the same iCloud account on both devices. Pair using a fresh invitation, enable
+**Allow Away via iCloud** in Mac Settings, then choose **Deliver using iCloud**
+on iPhone. Try **Send test alert** and check for the notification. Tap
+**Start monitoring** while both devices are still on the local network.
+Keep the Mac awake and Swarmbell running. The alert
+is generic. Open Away for the latest encrypted update. Timing depends on
+iCloud and notification settings.
+
+## Build and test
+
+Generate the Xcode project with XcodeGen from this directory.
 
 ```sh
 xcodegen generate
@@ -24,23 +57,29 @@ xcodebuild -project Swarmbell.xcodeproj -scheme Swarmbell \
   DEVELOPMENT_TEAM=YOUR_TEAM_ID -allowProvisioningUpdates build
 ```
 
-The bundle identifier remains `dev.andeplane.AgentBeacon` so updates preserve
-existing app data and permissions. The Keychain service and Bonjour identifiers
-also remain unchanged; both Swarmbell and legacy Agent Beacon pairing links are
-accepted. The Mac emits the legacy link scheme for older installed companions.
-Pass your own Apple Development team with `DEVELOPMENT_TEAM=YOUR_TEAM_ID`; the checked-in project
-leaves the team unset. Never borrow another product's profile.
-Installation and physical pairing must be verified separately from a successful
-simulator build. The app uses native Dynamic Type, semantic colors, system
-navigation, SF Symbols, and Swift Charts. The Mac remains responsible for exact
-conversation activation; phone session details provide the original session ID.
+The bundle identifier remains `dev.andeplane.AgentBeacon` for upgrade continuity.
+The checked-in project leaves the team unset. Use a team authorized for the
+bundle IDs, App Group and capabilities, or configure your own identifiers.
+The default phone target uses `SwarmbellAway.entitlements` and needs CloudKit,
+`iCloud.dev.andeplane.Swarmbell` and push notifications. For a local-only
+phone build, pass both `SWARMBELL_PHONE_ENTITLEMENTS=Swarmbell.entitlements`
+and `SWARMBELL_AWAY_CONTAINER=` to xcodebuild. App Groups still apply.
+For a production iCloud-enabled Mac build, supply a matching Developer ID
+Application identity in `SWARMBELL_SIGNING_IDENTITY` and the profile path in
+`SWARMBELL_AWAY_PROFILE` to [build-app.sh](../../scripts/build-app.sh). Without
+that profile the script builds a Mac app with local sharing only.
 
+Use the **SwarmbellLocalStore** scheme for the bundled `Swarmbell.storekit`
+catalog and **Swarmbell** for the actual storefront or sandbox. The local
+catalog cannot verify App Store availability. Verify installation, two-device
+pairing, sandbox purchases and off-network notifications separately. See
+[protocol and validation](../../docs/iphone-companion.md).
 
 ## Widgets and Apple Watch
 
 The project also builds `SwarmbellWidgets`, `SwarmbellWatch` and
 `SwarmbellWatchWidgets`. They share only validated aggregate counts through
-`group.dev.andeplane.swarmbell`; pairing secrets remain in the phone Keychain.
+`group.dev.andeplane.swarmbell`. Pairing secrets remain in the phone Keychain.
 Register all four bundle IDs and the App Group on your own development team,
 then generate development profiles with App Groups enabled. Do not reuse
 another product's App Group or provisioning profile.
@@ -52,18 +91,17 @@ the system widget gallery or the watch-face complication picker. Apps cannot
 silently add widgets or choose your watch face.
 
 The Watch receives counts through WatchConnectivity from the phone. Context
-updates coalesce while devices are apart; delivery and complication refreshes
+updates coalesce while devices are apart. Delivery and complication refreshes
 follow Apple's budgets. Both widgets and complications explicitly show last-known
-counts; missing data shows dashes, never a fabricated zero. Forgetting a Mac
+counts. Missing data shows dashes. Forgetting a Mac
 clears the phone cache and queues a clearing update for the Watch. All companion
 surfaces are read-only.
 
 See [shared schema and refresh behavior](../Shared/README.md).
 
-
 For an existing manual provisioning setup, the generated targets also accept
 `SWARMBELL_PHONE_PROFILE`, `SWARMBELL_WIDGET_PROFILE`, `SWARMBELL_WATCH_PROFILE`
 and `SWARMBELL_COMPLICATION_PROFILE`. Pass your own profile names or UUIDs along
 with `CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=YOUR_TEAM_ID`. These values are
-local build inputs; provisioning profiles and device identifiers are not shipped
+local build inputs. Provisioning profiles and device identifiers are not shipped
 in the repository.
