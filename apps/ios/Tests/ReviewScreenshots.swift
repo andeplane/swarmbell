@@ -119,7 +119,7 @@ final class ReviewScreenshots: XCTestCase {
     window.layoutIfNeeded()
     let marker = URL.documentsDirectory.appending(path: "swarmbell-capture")
     try name.write(to: marker, atomically: true, encoding: .utf8)
-    let deadline = ContinuousClock.now + .seconds(40)
+    let deadline = ContinuousClock.now + .seconds(90)
     while FileManager.default.fileExists(atPath: marker.path) {
       guard ContinuousClock.now < deadline else {
         XCTFail("No simulator capture for \(name). Run scripts/review-iphone.sh.")

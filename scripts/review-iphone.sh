@@ -8,7 +8,13 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys
 available = [r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["name"].startswith("iOS ")]
+# FB22237318 breaks StoreKitTest on iOS 26.3 through 26.5 (SKInternalErrorDomain 3).
+# Prefer iOS 27 or the last unaffected runtime shipped with the macOS 26 runner.
+available = [r for r in available if not r["version"].startswith(("26.3", "26.4", "26.5"))]
+if not available:
+    sys.exit("Install an iOS 26.2 or iOS 27 simulator runtime for StoreKitTest.")
 print(max(available, key=lambda r: tuple(map(int,r["version"].split("."))))["identifier"])')"
+echo "Using $runtime for StoreKit and review"
 id="$(xcrun simctl create SwarmbellReview "com.apple.CoreSimulator.SimDeviceType.$device" "$runtime")"
 cleanup() {
   if [[ -n "${build_pid:-}" ]]; then kill "$build_pid" 2>/dev/null || true; fi
@@ -33,7 +39,7 @@ xcrun simctl status_bar "$id" override --time '9:41' --dataNetwork wifi --wifiBa
   --cellularBars 4 --batteryState charged --batteryLevel 100
 mkdir -p "$out/screens"
 xcodebuild test-without-building "${build_args[@]}" \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 360 \
   >"$out/test.log" 2>&1 &
 build_pid=$!
 count=0
