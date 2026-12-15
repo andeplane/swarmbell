@@ -21,4 +21,4 @@ The user requested a similar site to Workalong, built independently. Inherit the
 
 Static HTML/CSS/JavaScript, no third-party JavaScript and no analytics. Run `node build.mjs`; serve `dist/` with any static HTTP server. `node --check app.js` verifies syntax. Browser review must cover desktop and mobile, filters, example review/reset, switcher search/arrows/Return/Escape, statistics ranges/harnesses, FAQ, privacy, and the final download target.
 
-Raster assets are not used. Logo is the repository's authored Swarmbell vector. Font provenance and license files are under `assets/fonts/`.
+The three statistics screenshots show native macOS dashboard views with fictional data. Verify enlargement, keyboard dismissal and the 24-hour demo alongside the other checks. Logo is the repository's authored Swarmbell vector. Font provenance and license files are under `assets/fonts/`.

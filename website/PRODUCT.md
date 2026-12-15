@@ -13,7 +13,7 @@ The user chose Swarmbell and explicitly requested an independent website similar
 macOS13+, Intel and Apple silicon universal build. Local five-second polling and SQLite measurement history. Attention-first navigation, statistics, optional read-only paired iPhone companion. Source availability and exact-chat routes vary by harness; see root README. Codex source-reported tokens are not actual dollar spend. No hosted collector, cloud agent data, website analytics, waitlist, account or payment collection. All browser demo data is fictional and stays in the browser.
 
 ## Release policy
-Free while testing for a few days. A possible US$2.99 price is undecided, not an advertised purchase option. Initial download is ad-hoc signed and not notarized by Apple. Explain ordinary per-app macOS installation without disabling Gatekeeper or stripping quarantine.
+Free while testing for a few days. A possible US$2.99 price is undecided, not an advertised purchase option. The Mac download is signed with Developer ID and notarized by Apple. Explain ordinary per-app macOS installation without disabling Gatekeeper or stripping quarantine.
 
 ## Source
 Public code at https://github.com/andeplane/swarmbell. Public source is distinct from an open-source license. Website source lives in this repository and is deployed independently of Workalong.

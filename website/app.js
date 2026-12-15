@@ -84,17 +84,32 @@ function setView(view, focusTab = false) {
 }
 $('#agents-tab').addEventListener('click', () => setView('agents'));
 $('#stats-tab').addEventListener('click', () => setView('stats'));
+$('.explore-stats').addEventListener('click', (event) => {
+  event.preventDefault();
+  setView('stats');
+  $('#stats-tab').focus({ preventScroll: true });
+  $('.demo-workspace').scrollIntoView({ block: 'start' });
+});
 $$('.view-tab').forEach((tab) => tab.addEventListener('keydown', (event) => {
   if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); setView(event.key === 'Home' ? 'agents' : event.key === 'End' ? 'stats' : currentView === 'agents' ? 'stats' : 'agents', true); }
 }));
 $('#menu-counter').addEventListener('click', () => { setView('agents'); $('#agents-tab').focus(); announce('Example agent list opened.'); });
+// Fictional working agent-hours. The daily and hourly breakdowns cover the same week.
 const statsData = {
-  codex: { hours: [1.6, 2.8, 2.1, 3.2, 2.4, .5, .3], waiting: .52 },
-  claude: { hours: [.7, 1.3, 1.0, 1.4, 1.1, .2, .1], waiting: .64 },
-  cursor: { hours: [.3, .7, .5, .8, .6, .1, 0], waiting: .16 },
+  codex: {
+    hours: [50, 49, 45, 52, 32, 9, 13], waiting: 21.25,
+    byHour: [0, 0, 0, 0, 0, 0, 1, 5, 12, 19, 23, 19, 11, 17, 28, 29, 20, 12, 10, 15, 16, 9, 4, 0],
+  },
+  claude: {
+    hours: [28, 29, 28, 31, 19, 4, 10], waiting: 15,
+    byHour: [0, 0, 0, 0, 0, 0, 0, 3, 8, 12, 14, 11, 7, 12, 15, 15, 13, 9, 5, 8, 9, 5, 2, 1],
+  },
+  cursor: {
+    hours: [12, 13, 11, 13, 6, 2, 3], waiting: 4.5,
+    byHour: [0, 0, 0, 0, 0, 0, 0, 1, 4, 6, 5, 5, 2, 5, 7, 6, 5, 3, 2, 3, 3, 2, 1, 0],
+  },
 };
 const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const hourWeights = [2, 5, 8, 11, 9, 5, 8, 12, 13, 10, 7, 6, 4];
 function renderStats() {
   const period = Number($('#period-filter').value); const harness = $('#stats-harness').value;
   const source = harness === 'all' ? Object.values(statsData) : [statsData[harness]];
@@ -104,10 +119,15 @@ function renderStats() {
   const waiting = source.reduce((sum, item) => sum + item.waiting, 0) * multiplier;
   $('#stat-working').textContent = `${total.toFixed(1)}h`;
   $('#stat-waiting').textContent = `${waiting.toFixed(1)}h`;
-  $('#stat-observed').textContent = `${period * 5}h`;
+  $('#stat-observed').textContent = `${period * 24}h`;
   const max = Math.max(...days, 1);
   $('#weekday-chart').innerHTML = days.map((hours, i) => `<div class="day-bar" aria-label="${dayNames[i]}: ${hours.toFixed(1)} working agent hours"><strong>${hours.toFixed(1)}h</strong><div class="day-bar-fill" style="height:${hours / max * 85}px"></div><span>${dayNames[i]}</span></div>`).join('');
-  $('#hour-chart').innerHTML = hourWeights.map((weight, i) => `<span class="hour-fill" title="${i + 8}:00 — ${weight}% of example working time" style="height:${weight / 14 * 60}px" aria-label="${i + 8}:00: ${weight}% of example working time"></span>`).join('');
+  const hours = Array.from({ length: 24 }, (_, i) => source.reduce((sum, item) => sum + item.byHour[i], 0) * multiplier);
+  const peak = Math.max(...hours);
+  $('#hour-chart').innerHTML = hours.map((value, i) => {
+    const label = `${String(i).padStart(2, '0')}:00 — ${(100 * value / total).toFixed(1)}% of working time`;
+    return `<span class="hour-fill" role="img" title="${label}" aria-label="${label}" style="height:${value / peak * 60}px"></span>`;
+  }).join('');
 }
 $('#period-filter').addEventListener('change', renderStats);
 $('#stats-harness').addEventListener('change', renderStats);
@@ -140,6 +160,26 @@ $('#switcher-search').addEventListener('keydown', (event) => {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); switcherIndex = (switcherIndex + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % Math.max(matches.length, 1); renderSwitcher(); }
   if (event.key === 'Enter' && matches.length) { event.preventDefault(); chooseSwitcherAgent(matches[switcherIndex].id); }
 });
-document.addEventListener('keydown', (event) => { if (event.ctrlKey && event.altKey && event.code === 'Space') { event.preventDefault(); if (!dialog.open) openSwitcher(); } });
+document.addEventListener('keydown', (event) => { if (event.ctrlKey && event.altKey && event.code === 'Space') { event.preventDefault(); if (!document.querySelector("dialog[open]")) openSwitcher(); } });
 $('#reset-demo').addEventListener('click', () => { agents = structuredClone(initialAgents); selectedId = null; stateFilter = 'all'; harnessFilter = 'all'; $('#harness-filter').value = 'all'; $('#period-filter').value = '7'; $('#stats-harness').value = 'all'; $$('.status-filter').forEach((button) => { const selected = button.dataset.filter === 'all'; button.classList.toggle('selected', selected); button.setAttribute('aria-pressed', String(selected)); }); setView('agents'); renderAgents(); renderStats(); announce('Demo reset. Four active agents; one needs you.'); });
 renderAgents(); renderStats();
+
+const statDialog = $('#stat-dialog');
+if (typeof statDialog.showModal === 'function') {
+  $$('.stat-shot').forEach((link) => {
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      $('#stat-title').textContent = link.dataset.title;
+      const image = statDialog.querySelector('img');
+      image.alt = link.querySelector('img').alt;
+      image.src = link.href;
+      statDialog.showModal();
+      statDialog.querySelector('.stat-scroll').scrollTo(0, 0);
+    });
+  });
+  statDialog.addEventListener('click', (event) => {
+    if (event.target === statDialog) statDialog.close();
+  });
+}
