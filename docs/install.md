@@ -7,7 +7,9 @@ The universal download supports Apple silicon and Intel Macs. Get it from
 1. Unzip the download and move `Swarmbell.app` to Applications.
 2. Open Swarmbell from Applications. The app lives in the menu bar.
 3. Click the bell to view agents. Control–Option–Space opens the quick switcher.
-   Cursor lifecycle observation is enabled separately in Swarmbell Settings.
+   To track Cursor, Gemini CLI, GitHub Copilot CLI, Factory Droid or Windsurf,
+   install the corresponding observer in Settings and start a new session.
+   See [observer setup and limitations](hook-events.md).
 
 The build is Developer ID signed and notarized by Apple. The GitHub release
 includes a SHA-256 checksum for the ZIP. You can also build from source.

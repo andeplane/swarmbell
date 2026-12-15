@@ -1,7 +1,37 @@
 import Foundation
 
 public enum Harness: String, Codable, CaseIterable, Sendable {
-  case codex, claudeCode, cursor
+  case codex, claudeCode, cursor, grok, opencode, pi, gemini, copilot, droid, windsurf
+
+  public var displayName: String {
+    switch self {
+    case .codex: "Codex"
+    case .claudeCode: "Claude Code"
+    case .cursor: "Cursor"
+    case .grok: "Grok Build"
+    case .opencode: "OpenCode"
+    case .pi: "Pi"
+    case .gemini: "Gemini CLI"
+    case .copilot: "GitHub Copilot CLI"
+    case .droid: "Factory Droid"
+    case .windsurf: "Windsurf"
+    }
+  }
+
+  public var symbol: String {
+    switch self {
+    case .codex: "chevron.left.forwardslash.chevron.right"
+    case .claudeCode: "asterisk"
+    case .cursor: "cursorarrow"
+    case .grok: "circle.slash"
+    case .opencode: "terminal"
+    case .pi: "function"
+    case .gemini: "sparkles"
+    case .copilot: "eyeglasses"
+    case .droid: "cpu"
+    case .windsurf: "wind"
+    }
+  }
 }
 
 public enum AgentState: String, Codable, Sendable {
@@ -173,6 +203,10 @@ public struct MonitorSnapshot: Codable, Sendable {
   public var agents: [AgentRecord]
   public var refreshTiming: RefreshTiming? = nil
   public var historyError: String? = nil
+
+  public var estimatedSources: [Harness] {
+    providers.filter { $0.activityEstimated == true }.map(\.harness)
+  }
 
   public var codexActivityEstimated: Bool {
     providers.contains { $0.harness == .codex && $0.activityEstimated == true }

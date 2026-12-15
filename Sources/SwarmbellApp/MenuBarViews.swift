@@ -38,9 +38,13 @@ struct MenuBarContent: View {
           .help("Refresh all sources")
           .accessibilityLabel("Refresh all sources")
         }
-        if model.snapshot?.codexActivityEstimated == true {
-          Label("Codex activity is estimated. Approvals are unavailable.", systemImage: "clock")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if let sources = model.snapshot?.estimatedSources, !sources.isEmpty {
+          let names = ListFormatter.localizedString(byJoining: sources.map(\.displayName))
+          Label(
+            "Activity is estimated for \(names). Approvals may be unavailable.",
+            systemImage: "clock"
+          )
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         if let error = model.codexError {
           Label {
@@ -300,8 +304,8 @@ private enum HarnessImageCache {
   static func image(for harness: Harness) -> NSImage? {
     if checked.contains(harness) { return icons[harness] }
     checked.insert(harness)
-    if let app = NSWorkspace.shared.urlForApplication(
-      withBundleIdentifier: harness.applicationBundleID)
+    if let identifier = harness.applicationBundleID,
+      let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
     {
       icons[harness] = NSWorkspace.shared.icon(forFile: app.path)
     }
@@ -344,6 +348,9 @@ struct SwarmbellSettingsView: View {
           "Every refresh records counts, source coverage and timings. Missing coverage is shown as unknown in statistics."
         )
         .font(.caption).foregroundStyle(.secondary)
+        Text("Grok Build, Pi and OpenCode appear automatically when local sessions are available.")
+          .font(.caption).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
       Section("Cursor lifecycle observer") {
         Text(
@@ -378,6 +385,16 @@ struct SwarmbellSettingsView: View {
           }
         }
       }
+      Section("Additional lifecycle observers") {
+        Text(
+          "Install hooks for the tools you use. Swarmbell backs up existing settings and keeps session status on this Mac. It discards prompts and responses."
+        )
+        .font(.caption).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        ForEach(HarnessHookProvider.supported, id: \.self) { harness in
+          HookObserverRow(harness: harness, model: model)
+        }
+      }
       Section("Opening sessions") {
         Text(
           "Selecting a session opens its original conversation when an exact route is available. Otherwise, Swarmbell explains the available action. Busy conversations are never resumed automatically."
@@ -386,5 +403,78 @@ struct SwarmbellSettingsView: View {
       }
     }
     .formStyle(.grouped).padding(8).frame(width: 500, height: 380)
+  }
+}
+
+@MainActor
+private struct HookObserverRow: View {
+  let harness: Harness
+  @ObservedObject var model: AppModel
+  @State private var updating = false
+  @State private var result: CursorInstallationResult?
+  @State private var errorMessage: String?
+
+  var body: some View {
+    let configured = model.snapshot?.providers.contains { $0.harness == harness } == true
+    let name = harness == .windsurf ? "Windsurf Cascade" : harness.displayName
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text(name)
+        Spacer()
+        if updating { ProgressView().controlSize(.small) }
+        Button(configured ? "Update" : "Install") { configure(install: true) }
+          .accessibilityLabel("Install or update \(name) observer")
+        Button("Remove") { configure(install: false) }
+          .accessibilityLabel("Remove \(name) observer")
+          .disabled(!configured && (result?.installedHookCount ?? 0) == 0)
+      }
+      .disabled(updating)
+      if let result {
+        Text(
+          result.installedHookCount > 0
+            ? "Configured. Start a new session to see activity."
+            : "Swarmbell’s observer was removed."
+        )
+        .font(.caption).foregroundStyle(.secondary)
+        Text(result.configurationURL.path)
+          .font(.caption.monospaced()).foregroundStyle(.secondary)
+          .lineLimit(1).truncationMode(.middle).help(result.configurationURL.path)
+          .textSelection(.enabled)
+        if let backup = result.backupURL {
+          Button("Reveal backup in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([backup])
+          }
+          .font(.caption).help(backup.path)
+        }
+      }
+      if let errorMessage {
+        Text(errorMessage).font(.caption).foregroundStyle(.red)
+          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
+    }
+  }
+
+  private func configure(install: Bool) {
+    guard !updating else { return }
+    guard let executable = Bundle.main.executableURL else {
+      errorMessage = "The bundled observer helper could not be located."
+      return
+    }
+    let helper = executable.deletingLastPathComponent().appendingPathComponent("swarmbell")
+    let source = harness
+    updating = true
+    errorMessage = nil
+    result = nil
+    Task {
+      defer { updating = false }
+      do {
+        result = try await Task.detached(priority: .utility) {
+          try HarnessHookInstaller.configure(source, install: install, executableURL: helper)
+        }.value
+        await model.refresh()
+      } catch {
+        errorMessage = error.localizedDescription
+      }
+    }
   }
 }

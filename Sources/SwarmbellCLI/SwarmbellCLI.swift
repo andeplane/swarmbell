@@ -38,6 +38,38 @@ struct SwarmbellCLI {
       }
       return
     }
+    if args.contains("--observe-hook") {
+      // An observer can never approve, deny, or modify a harness request.
+      // Always answer with an empty object even on malformed input or I/O failure.
+      defer { print("{}") }
+      guard let name = value("--observe-hook"), let harness = Harness(rawValue: name),
+        HarnessHookProvider.supported.contains(harness), let event = value("--hook-event"),
+        HarnessHookEvent.events(for: harness).contains(event)
+      else { return }
+      let directory = value("--event-directory")
+      if let directory, !directory.hasPrefix("/") { return }
+      let provider = HarnessHookProvider(
+        harness, directory: directory.map { URL(fileURLWithPath: $0, isDirectory: true) })
+      if let input = try? readHookInput() { try? provider.receive(input, event: event) }
+      return
+    }
+    let observerNames = HarnessHookProvider.supported.map(\.rawValue).joined(separator: ", ")
+    let harnessNames = Harness.allCases.map(\.rawValue).joined(separator: ", ")
+    if args.contains("--install-observer") || args.contains("--remove-observer") {
+      guard args.count == 2, ["--install-observer", "--remove-observer"].contains(args[0]),
+        let harness = Harness(rawValue: args[1]), HarnessHookProvider.supported.contains(harness)
+      else { fail("Choose one observer to install or remove from \(observerNames)") }
+      do {
+        let result = try HarnessHookInstaller.configure(
+          harness, install: args[0] == "--install-observer",
+          executableURL: Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        )
+        try printSetup(result)
+      } catch {
+        fail("\(harness.displayName) observer setup failed: \(error.localizedDescription)")
+      }
+      return
+    }
     let eventDirectory =
       value("--cursor-events").map { URL(fileURLWithPath: $0, isDirectory: true) }
       ?? CursorSpool.defaultDirectory
@@ -74,14 +106,7 @@ struct SwarmbellCLI {
         } else {
           result = try CursorHookInstaller.uninstall(eventDirectory: eventDirectory)
         }
-        let data = try JSONSerialization.data(
-          withJSONObject: [
-            "changed": result.changed,
-            "installedHookCount": result.installedHookCount,
-            "configurationPath": result.configurationURL.path,
-            "backupPath": result.backupURL?.path ?? "",
-          ], options: [.prettyPrinted, .sortedKeys])
-        print(String(decoding: data, as: UTF8.self))
+        try printSetup(result)
       } catch { fail("Cursor observer setup failed: \(error.localizedDescription)") }
       return
     }
@@ -99,6 +124,13 @@ struct SwarmbellCLI {
                swarmbell --cursor-hook      Read one Cursor hook payload from stdin
                swarmbell --install-cursor-observer  Merge lifecycle hooks; keeps a backup
                swarmbell --remove-cursor-observer   Remove only Swarmbell's hooks
+               swarmbell --install-observer NAME    Install or update one observer
+               swarmbell --remove-observer NAME     Remove only Swarmbell's hooks
+               swarmbell --observe-hook NAME --hook-event EVENT [--event-directory PATH]
+                          Read a lifecycle hook from stdin and return an empty JSON object.
+
+        Observer names: \(observerNames)
+        Statistics filters (--harness): \(harnessNames)
 
         Default: one JSON snapshot. --watch: one JSON line every five seconds.
         Each refresh is timed and saved locally. --stats reads the saved history.
@@ -167,7 +199,7 @@ struct SwarmbellCLI {
       let harness: Harness?
       if let name = value("--harness") {
         guard let parsed = Harness(rawValue: name) else {
-          fail("Unknown harness; use codex, claudeCode, or cursor")
+          fail("Unknown harness. Choose from \(harnessNames)")
         }
         harness = parsed
       } else {
@@ -199,7 +231,8 @@ struct SwarmbellCLI {
         ClaudeProvider(executable: Executables.find("claude", override: value("--claude"))),
         codex,
         CursorProvider(directory: eventDirectory),
-      ], countSubagents: args.contains("--include-subagents"), history: history)
+      ], countSubagents: args.contains("--include-subagents"), history: history,
+      discoverSources: true)
     let encoder = JSONEncoder()
     encoder.dateEncodingStrategy = .iso8601
     if !args.contains("--watch") { encoder.outputFormatting = [.prettyPrinted, .sortedKeys] }
@@ -217,6 +250,31 @@ struct SwarmbellCLI {
         break
       }
     } while !Task.isCancelled
+  }
+
+  private static func readHookInput() throws -> Data {
+    // Pipe reads may return short chunks before EOF. Read one extra byte so the
+    // decoder rejects an oversized payload even if its initial bytes form JSON.
+    let limit = 1_048_577
+    var input = Data()
+    while input.count < limit,
+      let chunk = try FileHandle.standardInput.read(upToCount: limit - input.count),
+      !chunk.isEmpty
+    {
+      input.append(chunk)
+    }
+    return input
+  }
+
+  private static func printSetup(_ result: CursorInstallationResult) throws {
+    let data = try JSONSerialization.data(
+      withJSONObject: [
+        "changed": result.changed,
+        "installedHookCount": result.installedHookCount,
+        "configurationPath": result.configurationURL.path,
+        "backupPath": result.backupURL?.path ?? "",
+      ], options: [.prettyPrinted, .sortedKeys])
+    print(String(decoding: data, as: UTF8.self))
   }
 
   private static func fail(_ message: String) -> Never {

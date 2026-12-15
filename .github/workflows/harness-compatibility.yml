@@ -1,0 +1,71 @@
+name: Harness compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1' # Mondays at 05:23 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-compatibility-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run latest CLI releases against an offline mock
+        run: compatibility/run.sh "$RUNNER_TEMP/captures"
+      - name: Summarize probe versions and scope
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import html, json, os, pathlib
+          report = pathlib.Path(os.environ["RUNNER_TEMP"]) / "captures/report.json"
+          print("### Linux probes")
+          print("The macOS job verifies these captures through Swarmbell.")
+          if report.is_file():
+              print("\n| Harness | Version | Probe | Coverage |\n|---|---|---|---|")
+              for name, probe in json.loads(report.read_text()).items():
+                  fields = [name, probe.get("version", "—"), probe["status"], probe["detail"]]
+                  print("| " + " | ".join(html.escape(x).replace("|", "&#124;").replace("\n"," ") for x in fields) + " |")
+          else:
+              print("Capture failed before writing the first report entry.")
+          PY
+      - name: Retain synthetic sessions for native replay
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: harness-captures
+          path: ${{ runner.temp }}/captures/
+          retention-days: 7
+          if-no-files-found: error
+
+  replay:
+    needs: capture
+    if: ${{ !cancelled() }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run native tests and contract fixtures
+        run: swift test
+      - name: Download captures from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: harness-captures
+          path: ${{ runner.temp }}/captures
+      - name: Replay captured events through the Swift providers
+        env:
+          SWARMBELL_COMPAT_DIR: ${{ runner.temp }}/captures
+        run: |
+          python3 compatibility/rebase.py "$SWARMBELL_COMPAT_DIR"
+          swift test --skip-build --filter Compatibility

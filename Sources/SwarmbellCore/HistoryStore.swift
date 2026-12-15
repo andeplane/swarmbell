@@ -62,6 +62,13 @@ final class HistoryDatabase: @unchecked Sendable {
         working_seconds REAL NOT NULL,waiting_seconds REAL NOT NULL,
         source_available_seconds REAL NOT NULL,peak_active INTEGER NOT NULL)
       """)
+    // Only intervals with additional sources need this breakdown. Older collectors
+    // can keep writing their original three-source measurements to the same minute.
+    try execute(
+      """
+      CREATE TABLE IF NOT EXISTS scoped_coverage_minutes(
+        minute REAL PRIMARY KEY,source_seconds REAL NOT NULL,coverage_seconds REAL NOT NULL)
+      """)
     try execute(
       """
       CREATE TABLE IF NOT EXISTS activity_intervals_v3(
@@ -205,6 +212,10 @@ private struct HistoryFrame: Codable {
 }
 
 public actor HistoryStore {
+  // The original three sources are expected even during outages. Other harnesses
+  // participate from the first refresh that includes them.
+  static let baselineSources: Set<Harness> = [.codex, .claudeCode, .cursor]
+
   public static var defaultURL: URL {
     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
       "Library/Application Support/AgentBeacon/history.sqlite")
@@ -331,6 +342,7 @@ public actor HistoryStore {
       old.current && right[old.key]?.current == true && available(old.harness)
     }
     if contiguous, let before {
+      let sources = Self.baselineSources.union(oldSources.keys)
       var start = before.timestamp.timeIntervalSince1970
       let end = after.timestamp.timeIntervalSince1970
       while start < end {
@@ -340,7 +352,7 @@ public actor HistoryStore {
         var work = 0
         var wait = 0
         var sourceCount = 0
-        for harness in Harness.allCases {
+        for harness in sources {
           let valid = available(harness)
           let rows = usable.filter { $0.harness == harness }
           let working = rows.filter { $0.state == .working }.count
@@ -415,7 +427,20 @@ public actor HistoryStore {
           }
         }
         let fullyObserved =
-          !before.incomplete && !after.incomplete && sourceCount == Harness.allCases.count
+          !before.incomplete && !after.incomplete && sourceCount == sources.count
+        if sources.count > Self.baselineSources.count {
+          let sourceSeconds = Double(sourceCount) * seconds
+          try database.execute(
+            """
+            INSERT INTO scoped_coverage_minutes VALUES(?,?,?) ON CONFLICT(minute) DO UPDATE SET
+            source_seconds=source_seconds+excluded.source_seconds,
+            coverage_seconds=coverage_seconds+excluded.coverage_seconds
+            """,
+            [
+              .number(minute), .number(sourceSeconds),
+              .number(sourceSeconds / Double(sources.count)),
+            ])
+        }
         try database.execute(
           "INSERT OR IGNORE INTO monitor_intervals_v3 VALUES(?,?,?,?,?,?,?)",
           [

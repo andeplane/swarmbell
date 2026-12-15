@@ -47,7 +47,7 @@ enum AgentNavigation {
         expected.absoluteString == value
       else { return nil }
       return expected
-    case .cursor:
+    default:
       return nil
     }
   }

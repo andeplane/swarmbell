@@ -3,6 +3,8 @@ import Foundation
 /// Providers may run concurrently; publication is atomic and refreshes never overlap.
 public actor AgentMonitor {
   private let providers: [any AgentProvider]
+  private let discoverSources: Bool
+  private var expectedSources: Int
   private let countSubagents: Bool
   private let history: HistoryStore?
   private var agents: [String: AgentRecord] = [:]
@@ -13,8 +15,11 @@ public actor AgentMonitor {
   private var historyError: String?
 
   public init(
-    providers: [any AgentProvider], countSubagents: Bool = false, history: HistoryStore? = nil
+    providers: [any AgentProvider], countSubagents: Bool = false, history: HistoryStore? = nil,
+    discoverSources: Bool = false
   ) {
+    self.discoverSources = discoverSources
+    expectedSources = providers.count
     self.providers = providers
     self.countSubagents = countSubagents
     self.history = history
@@ -25,9 +30,24 @@ public actor AgentMonitor {
     refreshing = true
     defer { refreshing = false }
     let started = ContinuousClock.now
+    var enabled = providers
+    if discoverSources {
+      // Reevaluate availability on refresh so installing/removing observers or
+      // creating a first local session takes effect without restarting the app.
+      var seen = Set(providers.map(\.harness))
+      if GrokProvider.isConfigured, seen.insert(.grok).inserted { enabled.append(GrokProvider()) }
+      if OpenCodeProvider.isConfigured, seen.insert(.opencode).inserted {
+        enabled.append(OpenCodeProvider())
+      }
+      if PiProvider.isConfigured, seen.insert(.pi).inserted { enabled.append(PiProvider()) }
+      for source in HarnessHookProvider.supported {
+        let provider = HarnessHookProvider(source)
+        if provider.isConfigured, seen.insert(source).inserted { enabled.append(provider) }
+      }
+    }
     let results = await withTaskGroup(of: TimedSnapshot.self, returning: [TimedSnapshot].self) {
       group in
-      for provider in providers {
+      for provider in enabled {
         group.addTask {
           let start = ContinuousClock.now
           let result = await provider.poll(at: date)
@@ -42,6 +62,10 @@ public actor AgentMonitor {
       for await result in group { results.append(result) }
       return results
     }
+    let sources = Set(enabled.map(\.harness))
+    expectedSources = enabled.count
+    statuses = statuses.filter { sources.contains($0.key) }
+    agents = agents.filter { sources.contains($0.value.harness) }
     for result in results { apply(result.snapshot, at: date) }
     generatedAt = date
     let timing = RefreshTiming(
@@ -120,7 +144,7 @@ public actor AgentMonitor {
       needsYou: current.filter { $0.state == .needsYou }.count,
       working: current.filter { $0.state == .working }.count,
       uncertain: uncertain,
-      incomplete: uncertain > 0 || providerStates.count != providers.count
+      incomplete: uncertain > 0 || providerStates.count != expectedSources
         || providerStates.contains { $0.health != .healthy || !$0.observesAttention })
     return .init(
       generatedAt: generatedAt, counts: counts, providers: providerStates, agents: rows,

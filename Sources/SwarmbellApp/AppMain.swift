@@ -265,7 +265,7 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
       button.setAccessibilityLabel(message)
       return
     }
-    let active = snapshot.codexActivityEstimated ? " ≈\(counts.active)" : " \(counts.active)"
+    let active = !snapshot.estimatedSources.isEmpty ? " ≈\(counts.active)" : " \(counts.active)"
     let title = NSMutableAttributedString(
       string: active,
       attributes: [
@@ -282,8 +282,10 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         ]))
     button.attributedTitle = title
     var status = "Swarmbell, \(snapshot.activeBreakdown) active, \(counts.needsYou) need you."
-    if snapshot.codexActivityEstimated {
-      status += " Codex activity is estimated from recent events. Codex approvals are unavailable."
+    if !snapshot.estimatedSources.isEmpty {
+      status +=
+        " Estimated activity from "
+        + snapshot.estimatedSources.map(\.displayName).joined(separator: ", ") + "."
     }
     let text: String
     if let codexError {
@@ -307,11 +309,11 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     popover.performClose(nil)
     if dashboardWindow == nil {
       let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 1080, height: 820),
+        contentRect: NSRect(x: 0, y: 0, width: 1120, height: 800),
         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
         defer: false)
       window.title = "Swarmbell — Statistics"
-      window.contentMinSize = NSSize(width: 900, height: 650)
+      window.contentMinSize = NSSize(width: 930, height: 650)
       window.isReleasedWhenClosed = false
       window.delegate = self
       window.contentView = NSHostingView(rootView: DashboardView(model: model))
@@ -321,7 +323,6 @@ final class SwarmbellAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     model.dashboardVisible = true
     NSApp.activate(ignoringOtherApps: true)
     dashboardWindow?.makeKeyAndOrderFront(nil)
-    Task { await model.refreshAnalytics() }
   }
 
   private func showSettings() {

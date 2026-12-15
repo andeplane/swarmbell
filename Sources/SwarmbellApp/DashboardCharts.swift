@@ -2,6 +2,17 @@ import Charts
 import SwarmbellCore
 import SwiftUI
 
+extension Color {
+  static let dashboardWork = Color(
+    nsColor: NSColor(name: nil) { appearance in
+      appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0.49, green: 0.78, blue: 0.62, alpha: 1)
+        : NSColor(srgbRed: 0.15, green: 0.41, blue: 0.30, alpha: 1)
+    })
+  static let dashboardWait = Color(red: 0.85, green: 0.57, blue: 0.14)
+  static let dashboardChild = Color(red: 0.54, green: 0.49, blue: 0.81)
+}
+
 enum DashboardFormat {
   static func duration(_ seconds: Double) -> String {
     guard seconds.isFinite, seconds > 0 else { return "0s" }
@@ -34,13 +45,7 @@ enum DashboardFormat {
 }
 
 extension Harness {
-  var dashboardName: String {
-    switch self {
-    case .claudeCode: return "Claude Code"
-    case .codex: return "Codex"
-    case .cursor: return "Cursor"
-    }
-  }
+  var dashboardName: String { displayName }
 }
 
 enum DashboardHistogramMode: String, CaseIterable, Identifiable {
@@ -54,11 +59,11 @@ struct DashboardLegend: View {
   var body: some View {
     HStack(spacing: 18) {
       if byRole {
-        entry("Agents", color: .blue)
-        entry("Subagents", color: .purple)
+        entry("Agents", color: .dashboardWork)
+        entry("Subagents", color: .dashboardChild)
       } else {
-        entry("Working", color: .blue)
-        entry("Needs you", color: .orange)
+        entry("Working", color: .dashboardWork)
+        entry("Needs you", color: .dashboardWait)
         entry("Active total", color: .secondary)
       }
     }
@@ -126,14 +131,14 @@ struct DashboardTimeSeries: View {
               xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
               yStart: .value("Active", 0.0), yEnd: .value("Active", main)
             )
-            .foregroundStyle(Color.blue)
+            .foregroundStyle(Color.dashboardWork)
             .accessibilityLabel("Agents")
             .accessibilityValue(Text(main, format: .number.precision(.fractionLength(1))))
             RectangleMark(
               xStart: .value("Time", point.timestamp), xEnd: .value("Time", end),
               yStart: .value("Active", main), yEnd: .value("Active", main + children)
             )
-            .foregroundStyle(Color.purple)
+            .foregroundStyle(Color.dashboardChild)
             .accessibilityLabel("Subagents")
             .accessibilityValue(Text(children, format: .number.precision(.fractionLength(1))))
           }
@@ -142,11 +147,11 @@ struct DashboardTimeSeries: View {
               x: .value("Time", point.timestamp), y: .value("Working", working),
               series: .value("Segment", "working-\(point.segment)")
             )
-            .foregroundStyle(Color.blue)
+            .foregroundStyle(Color.dashboardWork)
             .interpolationMethod(.stepEnd)
             if showPointMarkers {
               PointMark(x: .value("Time", point.timestamp), y: .value("Working", working))
-                .foregroundStyle(Color.blue)
+                .foregroundStyle(Color.dashboardWork)
             }
           }
           if !byRole, let waiting = point.needsYou {
@@ -154,11 +159,11 @@ struct DashboardTimeSeries: View {
               x: .value("Time", point.timestamp), y: .value("Needs you", waiting),
               series: .value("Segment", "waiting-\(point.segment)")
             )
-            .foregroundStyle(Color.orange)
+            .foregroundStyle(Color.dashboardWait)
             .interpolationMethod(.stepEnd)
             if showPointMarkers {
               PointMark(x: .value("Time", point.timestamp), y: .value("Needs you", waiting))
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Color.dashboardWait)
             }
           }
           if !byRole, let active = point.active {
@@ -262,15 +267,15 @@ struct DashboardHistogram: View {
             BarMark(
               x: .value(axis, bin.label), y: .value("Agent minutes", bin.workingAgentSeconds / 60)
             )
-            .foregroundStyle(Color.blue)
+            .foregroundStyle(Color.dashboardWork)
             .annotation(position: .overlay) { EmptyView() }
             BarMark(
               x: .value(axis, bin.label), y: .value("Agent minutes", bin.waitingAgentSeconds / 60)
             )
-            .foregroundStyle(Color.orange)
+            .foregroundStyle(Color.dashboardWait)
           } else {
             BarMark(x: .value(axis, bin.label), y: .value("Average active", bin.meanActiveAgents))
-              .foregroundStyle(Color.blue)
+              .foregroundStyle(Color.dashboardWork)
           }
         }
       }
@@ -293,12 +298,18 @@ private enum DashboardHeatmapMode: String, CaseIterable, Identifiable {
 
 struct DashboardHeatmap: View {
   let cells: [AnalyticsHeatmapCell]
-  @State private var mode: DashboardHeatmapMode = .waiting
+  @State private var mode: DashboardHeatmapMode
+  init(cells: [AnalyticsHeatmapCell], waiting: Bool = false) {
+    self.cells = cells
+    _mode = State(initialValue: waiting ? .waiting : .active)
+  }
   private let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
   private var peak: Double { max(1, cells.map(value).max() ?? 1) }
 
   var body: some View {
+    let indexed = Dictionary(cells.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+    let maximum = peak
     VStack(alignment: .leading, spacing: 13) {
       Picker("Heatmap measure", selection: $mode) {
         ForEach(DashboardHeatmapMode.allCases) { item in Text(item.label).tag(item) }
@@ -321,7 +332,8 @@ struct DashboardHeatmap: View {
             Text(days[weekday - 1]).font(.caption).foregroundStyle(.secondary).frame(
               width: 32, alignment: .leading)
             ForEach(0..<24, id: \.self) { hour in
-              heatmapCell(weekday: weekday, hour: hour)
+              heatmapCell(
+                weekday: weekday, hour: hour, cell: indexed["\(weekday)-\(hour)"], maximum: maximum)
             }
           }
         }
@@ -334,14 +346,15 @@ struct DashboardHeatmap: View {
     }
   }
 
-  private func heatmapCell(weekday: Int, hour: Int) -> some View {
-    let cell = cells.first { $0.weekday == weekday && $0.hour == hour }
+  private func heatmapCell(weekday: Int, hour: Int, cell: AnalyticsHeatmapCell?, maximum: Double)
+    -> some View
+  {
     let observed = (cell?.observedSeconds ?? 0) > 0
     let amount = cell.map(value) ?? 0
-    let shade = observed ? max(0.10, min(1, amount / peak)) : 0
+    let shade = observed ? max(0.10, min(1, amount / maximum)) : 0
     let color: Color =
       observed
-      ? (mode == .active ? Color.blue : Color.orange).opacity(shade)
+      ? (mode == .active ? Color.dashboardWork : Color.dashboardWait).opacity(shade)
       : Color(nsColor: .quaternaryLabelColor).opacity(0.45)
     let label =
       "\(days[weekday - 1]) \(String(format: "%02d:00", hour)) — "

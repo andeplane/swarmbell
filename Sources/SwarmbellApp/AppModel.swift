@@ -36,7 +36,24 @@ final class AppModel: ObservableObject {
   private let snapshotCache = SnapshotCachePublisher()
   private(set) var snapshotCacheError: String?
   private var pollingTask: Task<Void, Never>?
+  struct ReportKey: Equatable {
+    let range: DashboardRange
+    let harness: Harness?
+    let start: Date?
+    let end: Date?
+  }
+
+  var reportKey: ReportKey {
+    .init(
+      range: dashboardRange, harness: dashboardHarness,
+      start: dashboardRange == .custom ? dashboardCustomFrom : nil,
+      end: dashboardRange == .custom ? dashboardCustomTo : nil)
+  }
+  private var loadedKey: ReportKey?
+  private var loadingKey: ReportKey?
   private var analyticsRequest = 0
+  var selectedReport: AnalyticsReport? { loadedKey == reportKey ? analyticsReport : nil }
+
   private var lastAnalyticsRefresh = Date.distantPast
 
   init() {
@@ -55,7 +72,7 @@ final class AppModel: ObservableObject {
     monitor = AgentMonitor(
       providers: [
         ClaudeProvider(), CodexDesktopProvider(fallback: CodexProvider.local()), CursorProvider(),
-      ], countSubagents: true, history: store)
+      ], countSubagents: true, history: store, discoverSources: true)
     analyticsError = historyIssue
   }
 
@@ -136,16 +153,33 @@ final class AppModel: ObservableObject {
     guard !Task.isCancelled else { return }
     if let snapshot { snapshotCacheError = await snapshotCache.publish(snapshot) }
     if let snapshot { await companion.publish(snapshot, history: historyStore) }
-    if dashboardVisible && Date().timeIntervalSince(lastAnalyticsRefresh) >= 30 {
-      await refreshAnalytics()
+    if dashboardVisible && !isLoadingAnalytics
+      && Date().timeIntervalSince(lastAnalyticsRefresh) >= 30
+    {
+      Task { await self.refreshAnalytics() }
     }
   }
 
-  func refreshAnalytics() async {
-    guard let historyStore else { return }
+  func refreshAnalytics(force: Bool = false) async {
+    let key = reportKey
+    guard let historyStore, loadingKey != key else { return }
     analyticsRequest += 1
+    if !force, selectedReport != nil, Date().timeIntervalSince(lastAnalyticsRefresh) < 30 {
+      loadingKey = nil
+      isLoadingAnalytics = false
+      analyticsError = nil
+      return
+    }
+    loadingKey = key
+    analyticsError = nil
     let request = analyticsRequest
     isLoadingAnalytics = true
+    defer {
+      if request == analyticsRequest {
+        isLoadingAnalytics = false
+        loadingKey = nil
+      }
+    }
     let to = dashboardRange == .custom ? dashboardCustomTo : Date()
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "Europe/Oslo") ?? .current
@@ -158,7 +192,6 @@ final class AppModel: ObservableObject {
     guard from < to else {
       analyticsReport = nil
       analyticsError = "Choose an end date after the start date."
-      isLoadingAnalytics = false
       return
     }
     do {
@@ -166,15 +199,14 @@ final class AppModel: ObservableObject {
         from: from, to: to,
         timeZone: calendar.timeZone, harness: dashboardHarness)
       guard request == analyticsRequest else { return }
+      loadedKey = key
       analyticsReport = report
       analyticsError = nil
       lastAnalyticsRefresh = Date()
     } catch {
       guard request == analyticsRequest else { return }
-      analyticsReport = nil
       analyticsError = "Statistics could not be loaded: \(error.localizedDescription)"
     }
-    if request == analyticsRequest { isLoadingAnalytics = false }
   }
 
   var agents: [AgentRecord] { snapshot?.agents ?? [] }
@@ -198,25 +230,12 @@ final class AppModel: ObservableObject {
 }
 
 extension Harness {
-  var displayName: String {
-    switch self {
-    case .codex: "Codex"
-    case .claudeCode: "Claude Code"
-    case .cursor: "Cursor"
-    }
-  }
-  var symbol: String {
-    switch self {
-    case .codex: "chevron.left.forwardslash.chevron.right"
-    case .claudeCode: "asterisk"
-    case .cursor: "cursorarrow"
-    }
-  }
-  var applicationBundleID: String {
+  var applicationBundleID: String? {
     switch self {
     case .codex: "com.openai.codex"
     case .claudeCode: "com.anthropic.claudefordesktop"
     case .cursor: "com.todesktop.230313mzl4w4u92"
+    default: nil
     }
   }
 }

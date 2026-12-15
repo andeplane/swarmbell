@@ -138,6 +138,24 @@ private func recordHistory(
     report.hourly.count == 24 && report.weekdays.count == 7 && report.weekdayHours.count == 168)
 }
 
+@Test func cancelledHistoryRequestSkipsTheReportAndLeavesStoreUsable() async throws {
+  let url = historyURL()
+  defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+  let store = try HistoryStore(url: url)
+  let base = historyDate("2026-11-15T12:00:00Z")
+  let cancelled = Task {
+    withUnsafeCurrentTask { $0?.cancel() }
+    return try await store.report(from: base, to: base.addingTimeInterval(60))
+  }
+  do {
+    _ = try await cancelled.value
+    Issue.record("A cancelled report should not return a result")
+  } catch is CancellationError {}
+  try await recordHistory(store, base)
+  let report = try await store.report(from: base, to: base.addingTimeInterval(60))
+  #expect(report.sampleCount == 1)
+}
+
 @Test func historyFirstObservedWaitingEpisodeIsCensored() async throws {
   let url = historyURL()
   defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
@@ -296,4 +314,81 @@ private func recordHistory(
       from: base.addingTimeInterval(11), to: base.addingTimeInterval(14), harness: source)
     #expect(new.timeSeries.first?.activeSubagents == 0)
   }
+}
+
+@Test func historyScopesCoverageToTheSourcesConfiguredDuringEachInterval() async throws {
+  let url = historyURL()
+  defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+  let store = try HistoryStore(url: url)
+  let base = historyDate("2026-11-15T12:00:00Z")
+  let end = base.addingTimeInterval(60)
+  // Start with the original three, add Pi halfway through this minute, then lose it.
+  for offset in [0, 15, 30, 45, 60] {
+    let date = base.addingTimeInterval(Double(offset))
+    var frame = historySnapshot(date)
+    frame.counts.incomplete = offset == 60
+    for source: Harness in [.codex, .cursor] {
+      frame.providers.append(
+        .init(
+          harness: source, health: .healthy, message: "", checkedAt: date, observesAttention: true))
+    }
+    if offset >= 30 {
+      frame.providers.append(
+        .init(
+          harness: .pi, health: offset == 60 ? .unavailable : .healthy, message: "",
+          checkedAt: date, observesAttention: true))
+      if offset < 60 {
+        frame.agents.append(
+          .init(
+            harness: .pi, sessionID: "fixture", title: "Child", state: .working, lastSeen: date,
+            isSubagent: true))
+        frame.counts.working += 1
+        frame.counts.active += 1
+      }
+    }
+    try await store.record(
+      frame,
+      timing: .init(
+        startedAt: date, durationMilliseconds: 20,
+        providers: frame.providers.map { .init(harness: $0.harness, durationMilliseconds: 5) }))
+  }
+
+  let reopened = try HistoryStore(url: url)
+  let early = try await reopened.report(from: base, to: base.addingTimeInterval(30))
+  #expect(early.summary.sourceAvailabilityFraction == 1)
+  #expect(early.summary.completeCoverageFraction == 1)
+  #expect(Set(early.harnesses.map(\.harness)) == [.codex, .claudeCode, .cursor])
+  #expect(early.providerLatencies.count == 3)
+
+  let full = try await reopened.report(from: base, to: end)
+  #expect(full.sampleCount == 4)
+  #expect(full.timeSeries.first?.sampleCount == 4)
+  #expect(full.summary.sourceAvailabilityFraction == (45 + 15 * 0.75) / 60)
+  #expect(
+    full.timeSeries.first?.sourceAvailabilityFraction == full.summary.sourceAvailabilityFraction)
+  #expect(full.summary.completeCoverageFraction == 0.75)
+  #expect(full.summary.workingAgentSeconds == 75)
+  #expect(full.timeSeries.first?.activeAgents == 1)
+  #expect(full.timeSeries.first?.activeSubagents == 0.25)
+  #expect(full.harnesses.count == 4)
+  #expect(full.harnesses.first { $0.harness == .pi }?.availableSeconds == 15)
+  let edge = try await reopened.report(
+    from: base.addingTimeInterval(13), to: base.addingTimeInterval(58))
+  #expect(edge.summary.sourceAvailabilityFraction == (32 + 13 * 0.75) / 45)
+
+  let selected = try await reopened.report(from: base, to: end, harness: .pi)
+  #expect(selected.sampleCount == 2)
+  #expect(selected.refreshLatency.sampleCount == 2)
+  #expect(selected.refreshLatency.meanMilliseconds == 20)
+  #expect(selected.providerLatencies.first?.latency.meanMilliseconds == 5)
+  #expect(selected.summary.sourceAvailabilityFraction == 0.25)
+  #expect(selected.summary.observedSeconds == 15)
+  #expect(selected.timeSeries.first?.activeSubagents == 1)
+
+  let absent = try await reopened.report(from: base, to: base.addingTimeInterval(30), harness: .pi)
+  #expect(absent.sampleCount == 0)
+  #expect(absent.refreshLatency.sampleCount == 0)
+  #expect(absent.providerLatencies.isEmpty)
+  #expect(absent.harnesses.isEmpty)
+  #expect(absent.timeSeries.allSatisfy { $0.active == nil && $0.sourceAvailabilityFraction == 0 })
 }

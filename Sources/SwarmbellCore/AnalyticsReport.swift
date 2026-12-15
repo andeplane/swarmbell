@@ -3,7 +3,7 @@ import Foundation
 
 private struct AnalyticsAccumulator: Sendable {
   var observed = 0.0, work = 0.0, wait = 0.0, available = 0.0, healthy = 0.0, complete = 0.0
-  var children = 0.0, roleCoverage = 0.0
+  var children = 0.0, roleCoverage = 0.0, coverage = 0.0
   var peak = 0, samples = 0, episodes = 0
   var mean: Double { observed > 0 ? (work + wait) / observed : 0 }
   mutating func add(_ other: Self, fraction: Double = 1) {
@@ -15,7 +15,42 @@ private struct AnalyticsAccumulator: Sendable {
     complete += other.complete * fraction
     children += other.children * fraction
     roleCoverage += other.roleCoverage * fraction
+    coverage += other.coverage * fraction
     peak = max(peak, other.peak)
+  }
+}
+
+/// Keep common ranges in memory for a single exact sort per distribution.
+/// Very long custom reports fall back to SQLite's disk-backed ordering.
+private struct LatencySamples {
+  private var values = [Double]()
+  private(set) var count = 0
+  private var sum = 0.0
+  private var maximum = 0.0
+
+  mutating func record(_ duration: Double) {
+    count += 1
+    sum += duration
+    maximum = max(maximum, duration)
+    // 4 MiB of doubles per source covers a month at five-second intervals.
+    if count <= 524_288 {
+      values.append(duration)
+    } else if !values.isEmpty {
+      values = []
+    }
+  }
+
+  mutating func summary(lookup: (Int) throws -> Double) throws -> LatencySummary {
+    values.sort()
+    func percentile(_ fraction: Double) throws -> Double {
+      guard count > 0 else { return 0 }
+      let rank = Int(ceil(Double(count) * fraction)) - 1
+      return values.isEmpty ? try lookup(rank) : values[rank]
+    }
+    return .init(
+      sampleCount: count, meanMilliseconds: count > 0 ? sum / Double(count) : 0,
+      p50Milliseconds: try percentile(0.5), p95Milliseconds: try percentile(0.95),
+      maxMilliseconds: maximum)
   }
 }
 
@@ -55,6 +90,7 @@ extension HistoryStore {
     from: Date, to: Date, timeZone: TimeZone = TimeZone(identifier: "Europe/Oslo")!,
     harness: Harness? = nil
   ) throws -> AnalyticsReport {
+    try Task.checkCancellation()
     let begin = from.timeIntervalSince1970
     let end = to.timeIntervalSince1970
     guard begin.isFinite, end.isFinite, end > begin else {
@@ -70,7 +106,7 @@ extension HistoryStore {
     var total = AnalyticsAccumulator()
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = timeZone
-    let sourceCount = harness == nil ? Double(Harness.allCases.count) : 1.0
+    let baseline = Self.baselineSources.count
     let interiorStart = ceil(begin / 60) * 60
     let interiorEnd = floor(end / 60) * 60
     let edges: [(Double, Double)]
@@ -87,21 +123,28 @@ extension HistoryStore {
       sql =
         """
         SELECT a.minute,a.available_seconds,a.healthy_seconds,a.working_seconds,a.waiting_seconds,
-               a.available_seconds,a.peak_active,s.active_seconds,s.observed_seconds
+               a.available_seconds,a.peak_active,s.active_seconds,s.observed_seconds,a.available_seconds
         FROM activity_minutes_v3 a LEFT JOIN role_minutes s USING(minute,harness)
         WHERE a.minute>=? AND a.minute<? AND a.harness=? ORDER BY a.minute
         """
       values.append(.text(harness.rawValue))
     } else {
+      // Keep raw provider-seconds for role completeness. Availability is the time-
+      // weighted fraction of configured providers available in each interval. Any
+      // provider-seconds outside the scoped rollup came from the baseline three.
       sql =
         """
         SELECT m.minute,m.observed_seconds,m.complete_seconds,m.working_seconds,m.waiting_seconds,
-               m.source_available_seconds,m.peak_active,SUM(s.active_seconds),SUM(s.observed_seconds)
+               m.source_available_seconds,m.peak_active,SUM(s.active_seconds),SUM(s.observed_seconds),
+               COALESCE(c.coverage_seconds,0)
+                 + (m.source_available_seconds-COALESCE(c.source_seconds,0))/\(baseline).0
         FROM monitor_minutes_v3 m LEFT JOIN role_minutes s USING(minute)
+        LEFT JOIN scoped_coverage_minutes c USING(minute)
         WHERE m.minute>=? AND m.minute<? GROUP BY m.minute ORDER BY m.minute
         """
     }
     try database.rows(sql, values) { statement in
+      try Task.checkCancellation()
       let minute = sqlite3_column_double(statement, 0)
       let item = AnalyticsAccumulator(
         observed: sqlite3_column_double(statement, 1),
@@ -110,6 +153,7 @@ extension HistoryStore {
         complete: sqlite3_column_double(statement, 2),
         children: sqlite3_column_double(statement, 7),
         roleCoverage: sqlite3_column_double(statement, 8),
+        coverage: sqlite3_column_double(statement, 9),
         peak: Int(sqlite3_column_int(statement, 6)))
       consumeAnalyticsRange(
         start: minute, stop: minute + 60, item: item, total: &total, hours: &hours,
@@ -123,16 +167,19 @@ extension HistoryStore {
         edgeSQL =
           """
           SELECT a.start_at,a.end_at,a.available,a.healthy,a.working_count,a.waiting_count,
-                 a.available,a.working_count+a.waiting_count,s.active_count,s.active_count IS NOT NULL
+                 a.available,a.working_count+a.waiting_count,s.active_count,s.active_count IS NOT NULL,a.available
           FROM activity_intervals_v3 a LEFT JOIN role_intervals s USING(start_at,end_at,harness)
           WHERE a.start_at>=? AND a.end_at>? AND a.start_at<? AND a.harness=?
           """
         edgeValues.append(.text(harness.rawValue))
       } else {
+        // Each interval has one activity row per expected source, including outages.
         edgeSQL =
           """
           SELECT m.start_at,m.end_at,m.observed,m.complete,m.working_count,m.waiting_count,
-                 m.available_count,m.working_count+m.waiting_count,SUM(s.active_count),COUNT(s.harness)
+                 m.available_count,m.working_count+m.waiting_count,SUM(s.active_count),COUNT(s.harness),
+                 1.0*m.available_count/MAX(\(baseline),(SELECT COUNT(*) FROM activity_intervals_v3 a
+                   WHERE a.start_at=m.start_at AND a.end_at=m.end_at))
           FROM monitor_intervals_v3 m LEFT JOIN role_intervals s USING(start_at,end_at)
           WHERE m.start_at>=? AND m.end_at>? AND m.start_at<? GROUP BY m.start_at
           """
@@ -149,6 +196,7 @@ extension HistoryStore {
           complete: sqlite3_column_double(statement, 3) * seconds,
           children: sqlite3_column_double(statement, 8) * seconds,
           roleCoverage: sqlite3_column_double(statement, 9) * seconds,
+          coverage: sqlite3_column_double(statement, 10) * seconds,
           peak: Int(sqlite3_column_int(statement, 7)))
         consumeAnalyticsRange(
           start: start, stop: stop, item: item, total: &total, hours: &hours,
@@ -156,38 +204,52 @@ extension HistoryStore {
           width: width)
       }
     }
-    let sampleTable =
-      harness == nil
-      ? "refresh_samples r" : "refresh_samples r JOIN provider_samples p ON p.sample_id=r.id"
     let sampleFilter =
       "r.observed_at>=? AND r.observed_at<?" + (harness == nil ? "" : " AND p.harness=?")
     let metric = harness == nil ? "r.active" : "p.active"
     var sampleValues: [SQLValue] = [.number(begin), .number(end)]
     if let harness { sampleValues.append(.text(harness.rawValue)) }
-    var sampleCount = 0
+    var refreshDurations = LatencySamples()
+    var sourceDurations: [Harness: LatencySamples] = [:]
+    var measuredSources = Set<Harness>()
     var peak = 0
+    var lastTimestamp: Double?
+    // The old report joined every refresh to provider samples independently for
+    // each source's mean and percentiles. One ordered scan also supplies the chart.
+    // observed_at is unique, but a refresh can have any number of provider rows.
     try database.rows(
-      "SELECT COUNT(*),COALESCE(MAX(\(metric)),0) FROM \(sampleTable) WHERE \(sampleFilter)",
-      sampleValues
+      """
+      SELECT r.observed_at,r.duration_ms,\(metric),p.harness,p.duration_ms
+      FROM refresh_samples r LEFT JOIN provider_samples p ON p.sample_id=r.id
+      WHERE \(sampleFilter) ORDER BY r.observed_at
+      """, sampleValues
     ) { statement in
-      sampleCount = Int(sqlite3_column_int64(statement, 0))
-      peak = Int(sqlite3_column_int(statement, 1))
-    }
-    try database.rows(
-      "SELECT CAST((r.observed_at-?)/? AS INTEGER),COUNT(*),MAX(\(metric)) FROM \(sampleTable) WHERE \(sampleFilter) GROUP BY 1",
-      [.number(begin), .number(width)] + sampleValues
-    ) { statement in
-      let index = Int(sqlite3_column_int(statement, 0))
-      if chart.indices.contains(index) {
-        chart[index].samples = Int(sqlite3_column_int(statement, 1))
-        chart[index].peak = max(chart[index].peak, Int(sqlite3_column_int(statement, 2)))
+      let timestamp = sqlite3_column_double(statement, 0)
+      if timestamp != lastTimestamp {
+        if refreshDurations.count.isMultiple(of: 1_024) { try Task.checkCancellation() }
+        lastTimestamp = timestamp
+        refreshDurations.record(sqlite3_column_double(statement, 1))
+        let active = Int(sqlite3_column_int(statement, 2))
+        peak = max(peak, active)
+        let index = Int((timestamp - begin) / width)
+        if chart.indices.contains(index) {
+          chart[index].samples += 1
+          chart[index].peak = max(chart[index].peak, active)
+        }
+      }
+      guard let source = Harness(rawValue: Self.string(statement, 3)) else { return }
+      measuredSources.insert(source)
+      if sqlite3_column_type(statement, 4) != SQLITE_NULL {
+        sourceDurations[source, default: .init()].record(sqlite3_column_double(statement, 4))
       }
     }
+    let sampleCount = refreshDurations.count
     var byHarness: [Harness: AnalyticsAccumulator] = [:]
     try database.rows(
       "SELECT minute,harness,working_seconds,waiting_seconds,available_seconds,healthy_seconds,peak_active FROM activity_minutes_v3 WHERE minute>=? AND minute<?",
       [.number(interiorStart), .number(interiorEnd)]
     ) { statement in
+      try Task.checkCancellation()
       guard let source = Harness(rawValue: Self.string(statement, 1)),
         harness == nil || harness == source
       else { return }
@@ -232,6 +294,7 @@ extension HistoryStore {
       "SELECT harness,reason,started_at FROM attention_episodes_v3 WHERE \(episodeFilter)",
       sampleValues
     ) { statement in
+      if episodeCount.isMultiple(of: 1_024) { try Task.checkCancellation() }
       guard let source = Harness(rawValue: Self.string(statement, 0)) else { return }
       let reason = Self.string(statement, 1)
       let date = Date(timeIntervalSince1970: sqlite3_column_double(statement, 2))
@@ -303,10 +366,17 @@ extension HistoryStore {
     ) {
       completions = Int(sqlite3_column_int64($0, 0))
     }
-    let latency = try latencySummary(from: begin, to: end, harness: nil)
-    let providerLatencies = try Harness.allCases.filter { harness == nil || $0 == harness }.map {
-      ProviderLatencySummary(
-        harness: $0, latency: try latencySummary(from: begin, to: end, harness: $0))
+    try Task.checkCancellation()
+    let sources = Harness.allCases.filter { measuredSources.contains($0) || byHarness[$0] != nil }
+    let latency = try refreshDurations.summary { offset in
+      try latencyAtOffset(offset, from: begin, to: end, harness: harness, refresh: true)
+    }
+    let providerLatencies = try sources.map { source in
+      try Task.checkCancellation()
+      let summary = try sourceDurations[source, default: .init()].summary { offset in
+        try latencyAtOffset(offset, from: begin, to: end, harness: source, refresh: false)
+      }
+      return ProviderLatencySummary(harness: source, latency: summary)
     }
     var segment = 0
     var gap = true
@@ -325,7 +395,7 @@ extension HistoryStore {
         working: item.observed > 0 ? item.work / item.observed : nil,
         needsYou: item.observed > 0 ? item.wait / item.observed : nil,
         peakActive: item.peak, observedSeconds: item.observed,
-        sourceAvailabilityFraction: min(1, item.available / (length * sourceCount)),
+        sourceAvailabilityFraction: min(1, item.coverage / length),
         sampleCount: item.samples, segment: segment)
     }
     func bucket(_ pair: (Int, AnalyticsAccumulator), weekday: Bool) -> AnalyticsBucket {
@@ -338,7 +408,7 @@ extension HistoryStore {
         observedSeconds: item.observed,
         meanActiveAgents: item.mean, peakActiveAgents: item.peak, attentionEpisodes: item.episodes)
     }
-    let availability = min(1, total.available / (requested * sourceCount))
+    let availability = min(1, total.coverage / requested)
     var insights: [String] = []
     var trustedStart: Double?
     try database.rows("SELECT value FROM history_metadata WHERE key='statistics_v3_started_at'") {
@@ -415,7 +485,7 @@ extension HistoryStore {
           observedSeconds: item.observed, workingAgentSeconds: item.work,
           waitingAgentSeconds: item.wait, meanActiveAgents: item.mean)
       },
-      harnesses: Harness.allCases.filter { harness == nil || $0 == harness }.map { source in
+      harnesses: sources.map { source in
         let item = byHarness[source] ?? .init()
         return .init(
           harness: source, workingAgentSeconds: item.work, waitingAgentSeconds: item.wait,
@@ -430,46 +500,23 @@ extension HistoryStore {
       refreshLatency: latency, providerLatencies: providerLatencies, insights: insights)
   }
 
-  private func latencySummary(from: Double, to: Double, harness: Harness?) throws -> LatencySummary
-  {
+  private func latencyAtOffset(
+    _ offset: Int, from: Double, to: Double, harness: Harness?, refresh: Bool
+  ) throws -> Double {
     let table =
       harness == nil
       ? "refresh_samples r" : "refresh_samples r JOIN provider_samples p ON p.sample_id=r.id"
-    let field = harness == nil ? "r.duration_ms" : "p.duration_ms"
+    let field = refresh ? "r.duration_ms" : "p.duration_ms"
     let filter =
       "r.observed_at>=? AND r.observed_at<? AND \(field) IS NOT NULL"
       + (harness == nil ? "" : " AND p.harness=?")
     var values: [SQLValue] = [.number(from), .number(to)]
     if let harness { values.append(.text(harness.rawValue)) }
-    var count = 0
-    var mean = 0.0
-    var maximum = 0.0
-    var p50 = 0.0
-    var p95 = 0.0
+    var result = 0.0
     try database.rows(
-      "SELECT COUNT(*),COALESCE(AVG(\(field)),0),COALESCE(MAX(\(field)),0) FROM \(table) WHERE \(filter)",
-      values
-    ) {
-      count = Int(sqlite3_column_int64($0, 0))
-      mean = sqlite3_column_double($0, 1)
-      maximum = sqlite3_column_double($0, 2)
-    }
-    if count > 0 {
-      for percentile in [0.5, 0.95] {
-        try database.rows(
-          "SELECT \(field) FROM \(table) WHERE \(filter) ORDER BY \(field) LIMIT 1 OFFSET ?",
-          values + [.integer(max(0, Int(ceil(Double(count) * percentile)) - 1))]
-        ) {
-          if percentile == 0.5 {
-            p50 = sqlite3_column_double($0, 0)
-          } else {
-            p95 = sqlite3_column_double($0, 0)
-          }
-        }
-      }
-    }
-    return .init(
-      sampleCount: count, meanMilliseconds: mean, p50Milliseconds: p50, p95Milliseconds: p95,
-      maxMilliseconds: maximum)
+      "SELECT \(field) FROM \(table) WHERE \(filter) ORDER BY \(field) LIMIT 1 OFFSET ?",
+      values + [.integer(offset)]
+    ) { result = sqlite3_column_double($0, 0) }
+    return result
   }
 }

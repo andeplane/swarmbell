@@ -1,0 +1,12 @@
+{
+  "pi":        {"package": "@earendil-works/pi-coding-agent", "bin": "pi"},
+  "opencode":  {"package": "opencode-ai", "bin": "opencode"},
+  "codex":     {"package": "@openai/codex", "bin": "codex"},
+  "gemini":    {"package": "@google/gemini-cli", "bin": "gemini"},
+  "claudeCode":{"package": "@anthropic-ai/claude-code", "bin": "claude"},
+  "grok":      {"package": "@xai-official/grok", "bin": "grok"},
+  "copilot":   {"package": "@github/copilot", "bin": "copilot"},
+  "droid":     {"package": "@factory/cli", "bin": "droid"},
+  "cursor":    {"skip": "Cursor editor hooks require an authenticated editor session."},
+  "windsurf":  {"skip": "Windsurf Cascade hooks require an authenticated editor session."}
+}

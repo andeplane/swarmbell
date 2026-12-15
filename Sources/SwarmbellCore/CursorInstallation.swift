@@ -115,47 +115,60 @@ public enum CursorHookInstaller {
     }
   }
 
-  private static func shellQuote(_ value: String) -> String {
+  static func shellQuote(_ value: String) -> String {
     "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
   }
 
-  private static func validateLocalURL(_ url: URL) throws {
+  static func validateLocalURL(_ url: URL) throws {
     guard url.isFileURL, url.path.hasPrefix("/"), !url.path.contains("\n"),
       !url.path.utf8.contains(0)
     else {
-      throw SwarmbellError("Cursor observer paths must be absolute local paths without newlines")
+      throw SwarmbellError("Observer paths must be absolute local paths without newlines")
     }
   }
 
-  private static func serialized(_ root: [String: Any]) throws -> Data {
+  static func serialized(_ root: [String: Any]) throws -> Data {
     try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
       + Data([10])
   }
 
-  private struct Configuration {
+  struct Configuration {
     var root: [String: Any]
     var hooks: [String: [[String: Any]]]
     var bytes: Data?
     var permissions: Int
 
-    static func read(_ url: URL) throws -> Self {
+    static func readDocument(_ url: URL) throws -> Self {
       let manager = FileManager.default
       var metadata = stat()
       let status = Darwin.lstat(url.path, &metadata)
       if status != 0, errno == ENOENT {
-        return .init(root: ["version": 1], hooks: [:], bytes: nil, permissions: 0o600)
+        return .init(root: [:], hooks: [:], bytes: nil, permissions: 0o600)
       }
       guard status == 0, metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
         throw SwarmbellError(
-          "Cursor hooks must be a regular JSON file; symbolic links are not replaced")
+          "Hook configuration must be a regular JSON file. Symbolic links are preserved.")
       }
       let attributes = try manager.attributesOfItem(atPath: url.path)
       guard attributes[.type] as? FileAttributeType == .typeRegular,
         (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= 1_048_576
-      else { throw SwarmbellError("Cursor hooks must be a regular JSON file no larger than 1 MiB") }
+      else {
+        throw SwarmbellError("Hook configuration must be a regular JSON file no larger than 1 MiB")
+      }
       let bytes = try Data(contentsOf: url)
-      guard let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
-        let version = root["version"] as? NSNumber,
+      guard let root = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+        throw SwarmbellError("Hook configuration must be a JSON object")
+      }
+      return .init(
+        root: root, hooks: [:], bytes: bytes,
+        permissions: (attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0o600)
+    }
+
+    static func read(_ url: URL) throws -> Self {
+      var document = try readDocument(url)
+      if document.bytes == nil { document.root = ["version": 1] }
+      let root = document.root
+      guard let version = root["version"] as? NSNumber,
         CFGetTypeID(version) != CFBooleanGetTypeID(), version.doubleValue == 1
       else {
         throw SwarmbellError(
@@ -173,9 +186,8 @@ public enum CursorHookInstaller {
           hooks[event] = array
         }
       }
-      return .init(
-        root: root, hooks: hooks, bytes: bytes,
-        permissions: (attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0o600)
+      document.hooks = hooks
+      return document
     }
 
     func backup(to directory: URL) throws -> URL? {
@@ -196,7 +208,7 @@ public enum CursorHookInstaller {
     var executablePath: String
   }
 
-  private static func writeReadyMarker(configuration: URL, executable: URL, eventDirectory: URL)
+  static func writeReadyMarker(configuration: URL, executable: URL, eventDirectory: URL)
     throws
   {
     let manager = FileManager.default
@@ -213,7 +225,7 @@ public enum CursorHookInstaller {
     try atomicWrite(encoded, to: file, permissions: 0o600, expected: previous)
   }
 
-  private static func removeReadyMarker(configuration: URL, eventDirectory: URL) throws -> Bool {
+  static func removeReadyMarker(configuration: URL, eventDirectory: URL) throws -> Bool {
     let file = eventDirectory.appendingPathComponent(markerFileName)
     guard FileManager.default.fileExists(atPath: file.path),
       let marker = try? JSONDecoder().decode(ReadyMarker.self, from: Data(contentsOf: file)),
@@ -223,7 +235,7 @@ public enum CursorHookInstaller {
     return true
   }
 
-  private static func atomicWrite(
+  static func atomicWrite(
     _ bytes: Data, to destination: URL, permissions: Int,
     expected: Data?
   ) throws {
@@ -237,7 +249,7 @@ public enum CursorHookInstaller {
       manager.createFile(
         atPath: temporary.path, contents: nil,
         attributes: [.posixPermissions: permissions])
-    else { throw SwarmbellError("Could not prepare an atomic Cursor configuration write") }
+    else { throw SwarmbellError("Could not prepare an atomic hook configuration write") }
     defer { try? manager.removeItem(at: temporary) }
     let handle = try FileHandle(forWritingTo: temporary)
     do {
@@ -252,16 +264,16 @@ public enum CursorHookInstaller {
       try manager.fileExists(atPath: destination.path) ? Data(contentsOf: destination) : nil
     guard current == expected else {
       throw SwarmbellError(
-        "Cursor hooks changed during setup; retry without overwriting the new changes")
+        "Hook configuration changed during setup. Retry to preserve the new changes.")
     }
     guard Darwin.rename(temporary.path, destination.path) == 0 else {
-      throw SwarmbellError("Could not atomically replace Cursor observer configuration")
+      throw SwarmbellError("Could not atomically replace hook configuration")
     }
   }
 
   /// Serializes Swarmbell's own setup calls. A final byte comparison additionally
   /// detects another editor's changes made while the backup/new file was prepared.
-  private final class ConfigurationLock {
+  final class ConfigurationLock {
     private var descriptor: Int32
     init(configuration: URL) throws {
       let directory = configuration.deletingLastPathComponent()
@@ -270,12 +282,12 @@ public enum CursorHookInstaller {
         attributes: [.posixPermissions: 0o700])
       descriptor = Darwin.open(
         directory.appendingPathComponent(".agent-beacon-hooks.lock").path,
-        O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
-      guard descriptor >= 0 else { throw SwarmbellError("Could not lock Cursor observer setup") }
+        O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
+      guard descriptor >= 0 else { throw SwarmbellError("Could not lock hook setup") }
       guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
         Darwin.close(descriptor)
         descriptor = -1
-        throw SwarmbellError("Another Cursor observer setup is in progress; try again shortly")
+        throw SwarmbellError("Another hook setup is in progress. Try again shortly.")
       }
     }
     func unlock() {

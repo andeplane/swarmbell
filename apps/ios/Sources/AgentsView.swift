@@ -142,9 +142,12 @@ struct ConnectionSummary: View {
         Text("Updated \(date.formatted(.relative(presentation: .named)))")
           .font(.caption).foregroundStyle(.secondary)
       }
-      if model.snapshot?.codexActivityEstimated == true {
-        Label("Codex activity is estimated. Approvals are unavailable.", systemImage: "clock")
-          .font(.caption).foregroundStyle(.secondary)
+      if let sources = model.snapshot?.estimatedSources, !sources.isEmpty {
+        Label(
+          "Estimated activity from " + sources.map(\.displayName).joined(separator: ", "),
+          systemImage: "clock"
+        )
+        .font(.caption).foregroundStyle(.secondary)
       } else if model.snapshot?.counts.incomplete == true {
         Label("Partial source coverage", systemImage: "exclamationmark.triangle")
           .font(.caption).foregroundStyle(.secondary)
@@ -192,20 +195,8 @@ private struct AgentDetailView: View {
 }
 
 extension Harness {
-  var phoneName: String {
-    switch self {
-    case .codex: "Codex"
-    case .claudeCode: "Claude Code"
-    case .cursor: "Cursor"
-    }
-  }
-  var phoneSymbol: String {
-    switch self {
-    case .codex: "chevron.left.forwardslash.chevron.right"
-    case .claudeCode: "asterisk"
-    case .cursor: "cursorarrow"
-    }
-  }
+  var phoneName: String { displayName }
+  var phoneSymbol: String { symbol }
 }
 extension AgentRecord {
   var phoneProject: String {
