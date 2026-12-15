@@ -107,3 +107,7 @@ swift format lint --strict -r Package.swift Sources Tests
 ```
 
 `SwarmbellCore` is an in-process Swift library. The CLI is a diagnostic/collection harness; the native app uses the same monitor and store. See [the implementation plan](docs/implementation-plan.md), [integration evidence](docs/integrations.md), and [design direction](DESIGN.md).
+
+## License
+
+Swarmbell is open source under the [MIT License](LICENSE). The website’s bundled [DM Sans](website/assets/fonts/dmsans-OFL.txt) and [Fraunces](website/assets/fonts/fraunces-OFL.txt) fonts retain their SIL Open Font Licenses.

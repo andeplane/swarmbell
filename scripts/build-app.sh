@@ -32,6 +32,7 @@ mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 # main. Default macOS filesystems treat Swarmbell and swarmbell as the same file.
 rm -f "$app_dir/Contents/MacOS/Swarmbell" "$app_dir/Contents/MacOS/swarmbell" \
   "$app_dir/Contents/MacOS/SwarmbellApp" "$app_dir/Contents/MacOS/agent-beacon"
+cp "$repo_dir/LICENSE" "$app_dir/Contents/Resources/LICENSE"
 cp "$binary_dir/swarmbell-app" "$app_dir/Contents/MacOS/SwarmbellApp"
 cp "$binary_dir/swarmbell" "$app_dir/Contents/MacOS/swarmbell"
 # Keep read-only integrations using the pre-rebrand bundled helper path working.
