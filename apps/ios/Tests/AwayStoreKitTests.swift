@@ -15,7 +15,8 @@ final class AwayStoreKitTests: XCTestCase {
     session.disableDialogs = true
     // A simulator without StoreKitTest services can fall back to a real
     // Apple Account sign-in prompt. Never attempt a restore in that case.
-    _ = try XCTUnwrap(session.disableDialogs ? session : nil, "Local StoreKit testing is unavailable")
+    _ = try XCTUnwrap(
+      session.disableDialogs ? session : nil, "Local StoreKit testing is unavailable")
     return session
   }
 
@@ -46,11 +47,22 @@ final class AwayStoreKitTests: XCTestCase {
       session.resetToDefaultState()
     }
 
-    let first = AwayPurchase()
-    await first.start()
-    XCTAssertFalse(first.unlocked)
-    try await session.buyProduct(identifier: AwayPurchase.productID)
-    try await waitForUpdate(first, unlocked: true)
+    // The app owns one transaction listener. Simulate a relaunch by letting
+    // the previous listener finish its purchase and exit before starting another.
+    weak var previous: AwayPurchase?
+    do {
+      let first = AwayPurchase()
+      previous = first
+      await first.start()
+      XCTAssertFalse(first.unlocked)
+      try await session.buyProduct(identifier: AwayPurchase.productID)
+      try await waitForUpdate(first, unlocked: true)
+    }
+    let deadline = ContinuousClock.now + .seconds(30)
+    while previous != nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    XCTAssertNil(previous, "The previous launch is still consuming StoreKit updates")
     let original = try XCTUnwrap(session.allTransactions().first)
     XCTAssertEqual(original.productIdentifier, AwayPurchase.productID)
 
@@ -79,7 +91,7 @@ final class AwayStoreKitTests: XCTestCase {
   private func waitForUpdate(
     _ purchase: AwayPurchase, unlocked: Bool, file: StaticString = #filePath, line: UInt = #line
   ) async throws {
-    let deadline = ContinuousClock.now + .seconds(10)
+    let deadline = ContinuousClock.now + .seconds(30)
     while purchase.unlocked != unlocked, ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(50))
     }
