@@ -11,7 +11,6 @@ let stateFilter = 'all';
 let harnessFilter = 'all';
 let selectedId = null;
 let switcherIndex = 0;
-let currentView = 'agents';
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const dialog = $('#switcher-dialog');
@@ -31,7 +30,6 @@ function renderAgents() {
   const scoped = agents.filter((agent) => harnessFilter === 'all' || agent.harness === harnessFilter);
   $('#counter-active').textContent = activeCount(agents);
   $('#counter-needs').textContent = needsCount(agents);
-  $('#sidebar-needs').textContent = needsCount(agents);
   $('#filter-needs').textContent = needsCount(scoped);
   $('#agent-summary').textContent = `${activeCount(scoped)} active · ${needsCount(scoped)} ${needsCount(scoped) === 1 ? 'needs' : 'need'} you`;
   $('#menu-counter').setAttribute('aria-label', `Open example agent list: ${activeCount(agents)} active, ${needsCount(agents)} need you`);
@@ -72,65 +70,35 @@ $$('.status-filter').forEach((button) => button.addEventListener('click', () => 
   renderAgents();
 }));
 $('#harness-filter').addEventListener('change', (event) => { harnessFilter = event.target.value; renderAgents(); });
-function setView(view, focusTab = false) {
-  currentView = view;
-  for (const name of ['agents', 'stats']) {
-    const active = name === view; const tab = $(`#${name}-tab`);
-    tab.classList.toggle('selected', active); tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
-    $(`#${name}-view`).hidden = !active;
-    if (active && focusTab) tab.focus();
-  }
-  if (view === 'stats') renderStats();
-}
-$('#agents-tab').addEventListener('click', () => setView('agents'));
-$('#stats-tab').addEventListener('click', () => setView('stats'));
-$('.explore-stats').addEventListener('click', (event) => {
-  event.preventDefault();
-  setView('stats');
-  $('#stats-tab').focus({ preventScroll: true });
-  $('.demo-workspace').scrollIntoView({ block: 'start' });
+$('#menu-counter').addEventListener('click', () => {
+  const filter = $('.status-filter[data-filter="all"]');
+  $('#harness-filter').value = harnessFilter = 'all';
+  filter.click();
+  filter.focus();
 });
-$$('.view-tab').forEach((tab) => tab.addEventListener('keydown', (event) => {
-  if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); setView(event.key === 'Home' ? 'agents' : event.key === 'End' ? 'stats' : currentView === 'agents' ? 'stats' : 'agents', true); }
-}));
-$('#menu-counter').addEventListener('click', () => { setView('agents'); $('#agents-tab').focus(); announce('Example agent list opened.'); });
-// Fictional working agent-hours. The daily and hourly breakdowns cover the same week.
-const statsData = {
-  codex: {
-    hours: [50, 49, 45, 52, 32, 9, 13], waiting: 21.25,
-    byHour: [0, 0, 0, 0, 0, 0, 1, 5, 12, 19, 23, 19, 11, 17, 28, 29, 20, 12, 10, 15, 16, 9, 4, 0],
-  },
-  claude: {
-    hours: [28, 29, 28, 31, 19, 4, 10], waiting: 15,
-    byHour: [0, 0, 0, 0, 0, 0, 0, 3, 8, 12, 14, 11, 7, 12, 15, 15, 13, 9, 5, 8, 9, 5, 2, 1],
-  },
-  cursor: {
-    hours: [12, 13, 11, 13, 6, 2, 3], waiting: 4.5,
-    byHour: [0, 0, 0, 0, 0, 0, 0, 1, 4, 6, 5, 5, 2, 5, 7, 6, 5, 3, 2, 3, 3, 2, 1, 0],
-  },
-};
-const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-function renderStats() {
-  const period = Number($('#period-filter').value); const harness = $('#stats-harness').value;
-  const source = harness === 'all' ? Object.values(statsData) : [statsData[harness]];
-  const multiplier = period / 7;
-  const days = dayNames.map((_, i) => source.reduce((total, item) => total + item.hours[i], 0) * multiplier);
-  const total = days.reduce((sum, hours) => sum + hours, 0);
-  const waiting = source.reduce((sum, item) => sum + item.waiting, 0) * multiplier;
-  $('#stat-working').textContent = `${total.toFixed(1)}h`;
-  $('#stat-waiting').textContent = `${waiting.toFixed(1)}h`;
-  $('#stat-observed').textContent = `${period * 24}h`;
-  const max = Math.max(...days, 1);
-  $('#weekday-chart').innerHTML = days.map((hours, i) => `<div class="day-bar" aria-label="${dayNames[i]}: ${hours.toFixed(1)} working agent hours"><strong>${hours.toFixed(1)}h</strong><div class="day-bar-fill" style="height:${hours / max * 85}px"></div><span>${dayNames[i]}</span></div>`).join('');
-  const hours = Array.from({ length: 24 }, (_, i) => source.reduce((sum, item) => sum + item.byHour[i], 0) * multiplier);
-  const peak = Math.max(...hours);
-  $('#hour-chart').innerHTML = hours.map((value, i) => {
-    const label = `${String(i).padStart(2, '0')}:00 — ${(100 * value / total).toFixed(1)}% of working time`;
-    return `<span class="hour-fill" role="img" title="${label}" aria-label="${label}" style="height:${value / peak * 60}px"></span>`;
-  }).join('');
+
+const galleryTabs = $$('.gallery-tabs [role="tab"]');
+function selectScreen(selected) {
+  for (const tab of galleryTabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  selected.focus({ preventScroll: true });
 }
-$('#period-filter').addEventListener('change', renderStats);
-$('#stats-harness').addEventListener('change', renderStats);
+galleryTabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => selectScreen(tab));
+  tab.addEventListener('keydown', (event) => {
+    const count = galleryTabs.length;
+    const index = { ArrowLeft: (i + count - 1) % count, ArrowRight: (i + 1) % count, Home: 0, End: count - 1 }[event.key];
+    if (index === undefined) return;
+    event.preventDefault();
+    selectScreen(galleryTabs[index]);
+  });
+});
+$('#enlarge').addEventListener('click', () => $('.gallery [role="tabpanel"]:not([hidden]) .stat-shot').click());
+
 function switcherMatches() {
   const query = $('#switcher-search').value.toLocaleLowerCase().trim();
   return agents.filter((agent) => `${agent.title} ${agent.project} ${harnessNames[agent.harness]}`.toLocaleLowerCase().includes(query)).sort((a, b) => (a.state === 'needs' ? -1 : 1) - (b.state === 'needs' ? -1 : 1));
@@ -144,7 +112,7 @@ function renderSwitcher() {
 function chooseSwitcherAgent(id) {
   dialog.close(); stateFilter = 'all'; harnessFilter = 'all'; $('#harness-filter').value = 'all';
   $$('.status-filter').forEach((button) => { const selected = button.dataset.filter === 'all'; button.classList.toggle('selected', selected); button.setAttribute('aria-pressed', String(selected)); });
-  setView('agents'); selectedId = id; renderAgents();
+  selectedId = id; renderAgents();
   document.querySelector('#demo').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
   $(`[data-agent="${id}"]`)?.focus({ preventScroll: true });
 }
@@ -161,8 +129,8 @@ $('#switcher-search').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && matches.length) { event.preventDefault(); chooseSwitcherAgent(matches[switcherIndex].id); }
 });
 document.addEventListener('keydown', (event) => { if (event.ctrlKey && event.altKey && event.code === 'Space') { event.preventDefault(); if (!document.querySelector("dialog[open]")) openSwitcher(); } });
-$('#reset-demo').addEventListener('click', () => { agents = structuredClone(initialAgents); selectedId = null; stateFilter = 'all'; harnessFilter = 'all'; $('#harness-filter').value = 'all'; $('#period-filter').value = '7'; $('#stats-harness').value = 'all'; $$('.status-filter').forEach((button) => { const selected = button.dataset.filter === 'all'; button.classList.toggle('selected', selected); button.setAttribute('aria-pressed', String(selected)); }); setView('agents'); renderAgents(); renderStats(); announce('Demo reset. Four active agents; one needs you.'); });
-renderAgents(); renderStats();
+$('#reset-demo').addEventListener('click', () => { agents = structuredClone(initialAgents); selectedId = null; stateFilter = 'all'; harnessFilter = 'all'; $('#harness-filter').value = 'all'; $$('.status-filter').forEach((button) => { const selected = button.dataset.filter === 'all'; button.classList.toggle('selected', selected); button.setAttribute('aria-pressed', String(selected)); }); renderAgents(); announce('Demo reset. Four active agents; one needs you.'); });
+renderAgents();
 
 const statDialog = $('#stat-dialog');
 if (typeof statDialog.showModal === 'function') {
