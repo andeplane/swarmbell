@@ -3,7 +3,7 @@ name: Verify iPhone and StoreKit
 on:
   workflow_dispatch:
   push:
-    branches: ['main', 'anders/swarmbell-away']
+    branches: ['main']
     paths:
       - 'apps/ios/**'
       - 'apps/Shared/**'
@@ -13,6 +13,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: iphone-review-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   iphone:

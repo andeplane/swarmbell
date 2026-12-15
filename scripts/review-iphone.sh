@@ -17,14 +17,23 @@ cleanup() {
 }
 trap cleanup EXIT
 (cd apps/ios && xcodegen generate)
+build_args=(-project apps/ios/Swarmbell.xcodeproj -scheme Swarmbell
+  -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$out/build"
+  -parallel-testing-enabled NO -jobs 2 COMPILER_INDEX_STORE_ENABLE=NO)
+# Release the compiler's memory before booting a fresh phone on the CI runner.
+if ! xcodebuild build-for-testing "${build_args[@]}" >"$out/build.log" 2>&1; then
+  grep -E 'error:|failed' "$out/build.log" | tail -25 || true
+  tail -15 "$out/build.log"
+  exit 1
+fi
+echo "Built Swarmbell and the hosted tests"
 xcrun simctl bootstatus "$id" -b
 xcrun simctl spawn "$id" launchctl setenv SWARMBELL_REVIEW_SCREENSHOTS 1
 xcrun simctl status_bar "$id" override --time '9:41' --dataNetwork wifi --wifiBars 3 \
   --cellularBars 4 --batteryState charged --batteryLevel 100
 mkdir -p "$out/screens"
-xcodebuild test -project apps/ios/Swarmbell.xcodeproj -scheme Swarmbell \
-  -destination "platform=iOS Simulator,id=$id" -derivedDataPath "$out/build" \
-  -parallel-testing-enabled NO -jobs 2 COMPILER_INDEX_STORE_ENABLE=NO \
+xcodebuild test-without-building "${build_args[@]}" \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
   >"$out/test.log" 2>&1 &
 build_pid=$!
 count=0
