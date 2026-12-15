@@ -59,6 +59,11 @@ struct PhoneStatisticsView: View {
   var body: some View {
     NavigationStack {
       List {
+        Section {
+          NavigationLink {
+            OfflineReportView(report: model.reports["week"])
+          } label: { Label("Offline reports", systemImage: "doc.text") }
+        }
         filters
         connectionState
         if model.statisticsLoading {

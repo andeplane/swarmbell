@@ -60,6 +60,7 @@ jobs:
           CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_P12 }}
           CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
           DEVELOPER_ID_SHA1: ${{ vars.DEVELOPER_ID_SHA1 }}
+          SWARMBELL_AWAY_PROFILE_BASE64: ${{ secrets.SWARMBELL_AWAY_PROFILE_BASE64 }}
         run: |
           set -euo pipefail
           : "${CERTIFICATE_P12:?Missing Developer ID certificate}"
@@ -69,6 +70,14 @@ jobs:
           signing_dir=$(mktemp -d "$RUNNER_TEMP/swarmbell-signing.XXXXXX")
           keychain="$signing_dir/signing.keychain-db"
           trap 'security delete-keychain "$keychain" 2>/dev/null || true; rm -rf "$signing_dir"' EXIT
+          unset SWARMBELL_AWAY_PROFILE
+          if [[ -n "$SWARMBELL_AWAY_PROFILE_BASE64" ]]; then
+            export SWARMBELL_AWAY_PROFILE="$signing_dir/Swarmbell.provisionprofile"
+            printf '%s' "$SWARMBELL_AWAY_PROFILE_BASE64" | base64 -D > "$SWARMBELL_AWAY_PROFILE"
+          else
+            echo "::notice::Building with local sharing only. No Away profile was configured."
+          fi
+          unset SWARMBELL_AWAY_PROFILE_BASE64
           keychain_password=$(openssl rand -hex 24)
           printf '%s' "$CERTIFICATE_P12" | base64 -D > "$signing_dir/identity.p12"
           security create-keychain -p "$keychain_password" "$keychain"
@@ -82,6 +91,13 @@ jobs:
 
           app="$RUNNER_TEMP/Swarmbell.app"
           SWARMBELL_SIGNING_IDENTITY="$DEVELOPER_ID_SHA1" scripts/build-app.sh "$app"
+          if [[ -n "${SWARMBELL_AWAY_PROFILE:-}" ]]; then
+            if ! cmp -s "$SWARMBELL_AWAY_PROFILE" "$app/Contents/embedded.provisionprofile"; then
+              echo "::error::The signed app did not embed the configured Away profile."
+              exit 1
+            fi
+            echo "::notice::Signed the Mac app with the production Away profile."
+          fi
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
           if [[ "v$version" != "$RELEASE_TAG" ]]; then
             echo "::error::Bundle version $version does not match tag $RELEASE_TAG"

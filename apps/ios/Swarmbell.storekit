@@ -1,0 +1,32 @@
+{
+  "identifier" : "B4CC4AA9",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "1.99",
+      "familyShareable" : false,
+      "internalID" : "6847563853",
+      "localizations" : [
+        {
+          "description" : "Group runs and alerts, then review a recap.",
+          "displayName" : "Swarmbell Away",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "dev.andeplane.AgentBeacon.away",
+      "referenceName" : "Swarmbell Away",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_askToBuyEnabled" : false,
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

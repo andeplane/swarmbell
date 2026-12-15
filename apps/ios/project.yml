@@ -11,7 +11,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: 12
+    CURRENT_PROJECT_VERSION: 13
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
 targets:
@@ -41,7 +41,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.andeplane.AgentBeacon
         PRODUCT_NAME: Swarmbell
         PROVISIONING_PROFILE_SPECIFIER: $(SWARMBELL_PHONE_PROFILE)
-        CODE_SIGN_ENTITLEMENTS: Swarmbell.entitlements
+        SWARMBELL_PHONE_ENTITLEMENTS: SwarmbellAway.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(SWARMBELL_PHONE_ENTITLEMENTS)
+        SWARMBELL_AWAY_CONTAINER: iCloud.dev.andeplane.Swarmbell
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: YES
@@ -120,11 +122,35 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "4"
+  SwarmbellTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+      - path: Swarmbell.storekit
+        buildPhase: resources
+    dependencies:
+      - target: Swarmbell
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.andeplane.AgentBeacon.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
 schemes:
   Swarmbell:
     build:
       targets:
         Swarmbell: all
+    test:
+      targets:
+        - SwarmbellTests
+  SwarmbellLocalStore:
+    build:
+      targets:
+        Swarmbell: all
+    run:
+      config: Debug
+      storeKitConfiguration: Swarmbell.storekit
   SwarmbellWatch:
     build:
       targets:

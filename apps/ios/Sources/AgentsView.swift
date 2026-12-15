@@ -86,6 +86,9 @@ struct AgentsView: View {
                 PairingView(model: model)
               }
               .buttonStyle(.borderedProminent)
+              NavigationLink("Offline reports") {
+                OfflineReportView(report: model.reports["week"])
+              }.frame(minHeight: 44)
             }
           }
         }

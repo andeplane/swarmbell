@@ -18,8 +18,14 @@ final class SwarmbellPhoneModel: ObservableObject {
   @Published private(set) var statisticsLoading = false
   @Published private(set) var statisticsError: String?
   @Published private(set) var supportsAnalyticsQueries = false
-  private var client: SwarmbellCompanionClient?
-  private var credential: SwarmbellPairingCredential?
+  let away = PhoneAway()
+  private(set) var client: SwarmbellCompanionClient?
+  private(set) var credential: SwarmbellPairingCredential?
+  @Published private(set) var pairingProgress: String?
+  @Published private(set) var comparisonCode: String?
+  private var invitation: PairingClient?
+  private var candidate: SwarmbellCompanionClient?
+  private var pairingTimeout: Task<Void, Never>?
   private var statisticsSelection: StatisticsSelection?
   private var statisticsRequest: StatisticsRequest?
   private var statisticsTimeout: Task<Void, Never>?
@@ -44,7 +50,9 @@ final class SwarmbellPhoneModel: ObservableObject {
     PhoneWatchBridge.shared.start()
     do {
       if let saved = try PairingStorage.load() {
-        credential = try SwarmbellPairingCredential(pairingURL: saved)
+        let savedCredential = try SwarmbellPairingCredential(pairingURL: saved)
+        credential = savedCredential
+        away.connected(credential: savedCredential)
         isPaired = true
         connectionStatus = "Ready to connect"
       }
@@ -54,29 +62,117 @@ final class SwarmbellPhoneModel: ObservableObject {
   }
 
   func pair(_ text: String) {
+    cancelPairing()
+    let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    pairingError = nil
     do {
-      let parsed = try SwarmbellPairingCredential(
-        pairingURL: text.trimmingCharacters(in: .whitespacesAndNewlines))
-      try PairingStorage.save(parsed.pairingURL)
-      stop()
-      snapshot = nil
-      reports = [:]
-      receivedAt = nil
-      clearGlance()
-      clearStatistics()
-      credential = parsed
-      isPaired = true
-      pairingError = nil
-      start()
+      if PairingClient.recognizes(link) {
+        let session = try PairingClient(link: link)
+        invitation = session
+        pairingProgress = "Connecting to the invitation on your Mac…"
+        session.onWaiting = { [weak self, weak session] in
+          guard let self, let session, self.invitation === session else { return }
+          self.pairingProgress =
+            "Looking for your Mac. Allow Local Network access and stay on the same Wi-Fi network."
+        }
+        session.onMatch = { [weak self, weak session] code in
+          guard let self, let session, self.invitation === session else { return }
+          self.comparisonCode = code
+          self.pairingProgress =
+            "Compare the code with your Mac. If it matches, choose Pair this iPhone on your Mac."
+        }
+        session.onFailure = { [weak self, weak session] in
+          guard let self, let session, self.invitation === session else { return }
+          self.cancelPairing()
+          self.pairingError =
+            "Pairing ended. Check Local Network access, then scan a new code from your Mac."
+        }
+        session.onApproved = { [weak self, weak session] next in
+          guard let self, let session, self.invitation === session else { return }
+          self.invitation = nil
+          self.comparisonCode = nil
+          self.verify(next)
+        }
+        session.start()
+      } else {
+        // Accept older local-only codes from already installed Mac apps.
+        try verify(.init(pairingURL: link))
+      }
     } catch {
       pairingError =
-        "Could not pair. Scan the current code in Swarmbell’s Mac Settings, or paste its complete pairing link."
+        "This link is invalid or has expired. Scan a new code or paste the complete pairing link."
     }
+  }
+
+  func cancelPairing() {
+    pairingTimeout?.cancel()
+    pairingTimeout = nil
+    invitation?.stop()
+    invitation = nil
+    candidate?.stop()
+    candidate = nil
+    pairingProgress = nil
+    comparisonCode = nil
+  }
+
+  /// Keep the active connection, Keychain entry and glance data intact through a bad scan,
+  /// permission denial, or a Mac that cannot provide a compatible authenticated snapshot.
+  private func verify(_ next: SwarmbellPairingCredential) {
+    pairingProgress = "Checking the first update from your Mac…"
+    let connection = SwarmbellCompanionClient(credential: next)
+    candidate = connection
+    connection.onEnvelope = { [weak self, weak connection] envelope in
+      guard let self, let connection, self.candidate === connection else { return }
+      let decoder = JSONDecoder()
+      decoder.dateDecodingStrategy = .iso8601
+      guard let snapshot = try? decoder.decode(MonitorSnapshot.self, from: envelope.snapshot),
+        snapshot.schemaVersion == 1, snapshot.generatedAt.timeIntervalSinceNow > -20,
+        snapshot.generatedAt.timeIntervalSinceNow <= 30
+      else { return }
+      do {
+        try PairingStorage.save(next.pairingURL)
+      } catch {
+        self.cancelPairing()
+        self.pairingError = "Could not save this pairing. Unlock your iPhone and try again."
+        return
+      }
+      self.candidate = nil
+      self.stop()
+      if self.credential?.pairingURL != next.pairingURL {
+        self.away.forget()
+        self.clearGlance()
+        self.clearStatistics()
+      }
+      self.credential = next
+      self.away.connected(credential: next)
+      self.isPaired = true
+      self.isConnected = true
+      self.connectionStatus = "Connected to your Mac"
+      self.receivedAt = nil
+      self.pairingError = nil
+      self.install(connection)
+      self.receive(envelope)
+    }
+    pairingTimeout = Task { [weak self, weak connection] in
+      try? await Task.sleep(for: .seconds(30))
+      guard let self, let connection, self.candidate === connection, !Task.isCancelled else {
+        return
+      }
+      self.cancelPairing()
+      self.pairingError =
+        "No fresh update arrived. Check your Wi-Fi, Local Network access and Mac sharing settings, then try again."
+    }
+    connection.start()
   }
 
   func start() {
     guard client == nil, let credential else { return }
     let connection = SwarmbellCompanionClient(credential: credential)
+    install(connection)
+    connection.start()
+  }
+
+  private func install(_ connection: SwarmbellCompanionClient) {
     connection.onStatus = { [weak self] status in self?.connectionStatus = status }
     connection.onConnectionChanged = { [weak self] connected in
       guard let self else { return }
@@ -95,10 +191,10 @@ final class SwarmbellPhoneModel: ObservableObject {
       self?.receiveAnalytics(response)
     }
     client = connection
-    connection.start()
   }
 
   func stop() {
+    cancelPairing()
     client?.stop()
     client = nil
     isConnected = false
@@ -115,6 +211,7 @@ final class SwarmbellPhoneModel: ObservableObject {
       return
     }
     stop()
+    away.forget()
     credential = nil
     snapshot = nil
     reports = [:]

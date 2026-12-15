@@ -13,6 +13,24 @@ if [[ "$app_dir" != /*.app ]]; then
   exit 1
 fi
 
+# Optional production Away build. Omit SWARMBELL_AWAY_PROFILE for local sharing only.
+# SWARMBELL_SIGNING_IDENTITY="$DEVELOPER_ID_SHA1" \
+#   SWARMBELL_AWAY_PROFILE=/path/to/Swarmbell.provisionprofile ./scripts/build-app.sh
+signing_identity="${SWARMBELL_SIGNING_IDENTITY:--}"
+if [[ -n "${SWARMBELL_AWAY_PROFILE+x}" ]]; then
+  : "${SWARMBELL_AWAY_PROFILE:?Provide a Developer ID profile path or unset SWARMBELL_AWAY_PROFILE}"
+  if [[ "$signing_identity" == "-" || ! -f "$SWARMBELL_AWAY_PROFILE" ]]; then
+    printf '%s\n' "Away requires a Developer ID Application signing identity and a profile file." >&2
+    exit 1
+  fi
+  # Sign with exactly the profile and certificate checked before the build.
+  away_dir="$(mktemp -d "${TMPDIR:-/tmp}/swarmbell-away.XXXXXX")"
+  trap 'rm -rf "$away_dir"' EXIT
+  cp "$SWARMBELL_AWAY_PROFILE" "$away_dir/embedded.provisionprofile"
+  signing_identity="$(/usr/bin/python3 scripts/prepare-away-signing.py \
+    "$away_dir/embedded.provisionprofile" "$signing_identity" "$away_dir/app.entitlements")"
+fi
+
 # Universal releases support both Apple silicon and Intel Macs. Local developers
 # may select one architecture with SWARMBELL_ARCHS=arm64 (or x86_64).
 configuration="${SWARMBELL_BUILD_CONFIGURATION:-release}"
@@ -54,8 +72,8 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>SwarmbellApp</string>
   <key>CFBundleIconFile</key><string>Swarmbell.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.8.0</string>
-  <key>CFBundleVersion</key><string>15</string>
+  <key>CFBundleShortVersionString</key><string>0.9.0</string>
+  <key>CFBundleVersion</key><string>16</string>
   <key>NSLocalNetworkUsageDescription</key><string>Share live agent status and statistics with your paired Swarmbell iPhone.</string>
   <key>NSBonjourServices</key><array><string>_agentbeacon._tcp</string></array>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -81,7 +99,6 @@ fi
 # No signing identity is assumed. The default is an ad-hoc development build,
 # not a Developer ID signed or notarized public release. An explicitly supplied
 # identity may be used by a properly provisioned release environment.
-signing_identity="${SWARMBELL_SIGNING_IDENTITY:--}"
 signing_options=(--force --sign "$signing_identity")
 if [ "$signing_identity" != "-" ]; then
   signing_options+=(--options runtime --timestamp)
@@ -89,6 +106,25 @@ else
   printf '%s\n' "Building an ad-hoc signed, unnotarized test release." >&2
 fi
 codesign "${signing_options[@]}" "$app_dir/Contents/MacOS/swarmbell"
+# A local-only rebuild may reuse the output of a previous Away release.
+rm -f "$app_dir/Contents/embedded.provisionprofile"
+if [[ -n "${SWARMBELL_AWAY_PROFILE+x}" ]]; then
+  cp "$away_dir/embedded.provisionprofile" "$app_dir/Contents/"
+  signing_options+=(--entitlements "$away_dir/app.entitlements")
+fi
 codesign "${signing_options[@]}" "$app_dir"
-codesign --verify --deep --strict "$app_dir"
+codesign --verify --deep --strict --all-architectures "$app_dir"
+if [[ -n "${SWARMBELL_AWAY_PROFILE+x}" ]]; then
+  codesign --display --entitlements - --xml "$app_dir" | /usr/bin/python3 -c '
+import plistlib, sys
+with open(sys.argv[2], "rb") as info:
+    bundle_id = plistlib.load(info)["CFBundleIdentifier"]
+with open(sys.argv[1], "rb") as expected:
+    entitlements = plistlib.load(expected)
+if entitlements["com.apple.application-identifier"].split(".", 1)[1] != bundle_id:
+    sys.exit("The signed application identifier does not match the Mac bundle.")
+if entitlements != plistlib.loads(sys.stdin.buffer.read()):
+    sys.exit("Signed app is missing the expected production Away entitlements.")
+' "$away_dir/app.entitlements" "$app_dir/Contents/Info.plist"
+fi
 printf '%s\n' "$app_dir"

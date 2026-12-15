@@ -78,6 +78,7 @@ public struct SwarmbellCompanionEnvelope: Codable, Sendable {
   public var snapshot: Data
   public var reports: [String: Data]
   public var capabilities: [String]?
+  public var awayResponse: AwayResponse?
   public var analyticsResponse: SwarmbellAnalyticsResponse?
   public init(
     generatedAt: Date, snapshot: Data, reports: [String: Data] = [:],

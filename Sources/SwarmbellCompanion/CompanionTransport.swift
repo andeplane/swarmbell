@@ -3,11 +3,11 @@ import Foundation
 import Security
 
 // Retain Bonjour and TLS-PSK identifiers for already-paired clients.
-private let swarmbellServiceType = "_agentbeacon._tcp"
+let swarmbellServiceType = "_agentbeacon._tcp"
 
 /// Apple's Network framework TLS-PSK mode is TLS 1.2 only. No certificate-verification
 /// bypass is installed: the 256-bit secret authenticates both endpoints in the handshake.
-private func swarmbellParameters(_ credential: SwarmbellPairingCredential) -> NWParameters {
+func swarmbellParameters(_ credential: SwarmbellPairingCredential) -> NWParameters {
   let tls = NWProtocolTLS.Options()
   let options = tls.securityProtocolOptions
   sec_protocol_options_set_min_tls_protocol_version(options, .TLSv12)
@@ -25,7 +25,7 @@ private func swarmbellParameters(_ credential: SwarmbellPairingCredential) -> NW
   return parameters
 }
 
-private func swarmbellUsesAuthenticatedPSK(_ connection: NWConnection) -> Bool {
+func swarmbellUsesAuthenticatedPSK(_ connection: NWConnection) -> Bool {
   guard
     let metadata = connection.metadata(definition: NWProtocolTLS.definition)
       as? NWProtocolTLS.Metadata
@@ -40,6 +40,7 @@ private func swarmbellUsesAuthenticatedPSK(_ connection: NWConnection) -> Bool {
 public final class SwarmbellCompanionServer {
   public var onStatus: ((String) -> Void)?
   public var onPeerCount: ((Int) -> Void)?
+  public var onAwayRequest: ((AwayRequest) async throws -> Void)?
   public var onAnalyticsQuery: ((SwarmbellAnalyticsQuery) async throws -> Data)?
   private let credential: SwarmbellPairingCredential
   private var listener: NWListener?
@@ -52,7 +53,8 @@ public final class SwarmbellCompanionServer {
     var ready = false
     var sending = false
     var pending: Data?
-    var pendingResponse: Data?
+    var pendingResponses: [(Data, Response)] = []
+    var awayTask: Task<Void, Never>?
     var queryInFlight = false
     var queryTask: Task<Void, Never>?
     var readTimeout: Task<Void, Never>?
@@ -90,6 +92,7 @@ public final class SwarmbellCompanionServer {
     listener = nil
     for peer in peers.values {
       peer.timeout?.cancel()
+      peer.awayTask?.cancel()
       peer.queryTask?.cancel()
       peer.readTimeout?.cancel()
       peer.connection.cancel()
@@ -103,6 +106,7 @@ public final class SwarmbellCompanionServer {
   public func publish(envelope: SwarmbellCompanionEnvelope) throws {
     var envelope = envelope
     envelope.capabilities = [SwarmbellAnalyticsWire.capability]
+    if onAwayRequest != nil { envelope.capabilities?.append(AwayRequest.capability) }
     let frame = try SwarmbellCompanionWire.encode(envelope)
     latestFrame = frame
     for id in Array(peers.keys) where peers[id]?.ready == true { send(frame, to: id) }
@@ -146,6 +150,7 @@ public final class SwarmbellCompanionServer {
   private func remove(_ id: UUID) {
     guard let peer = peers.removeValue(forKey: id) else { return }
     peer.timeout?.cancel()
+    peer.awayTask?.cancel()
     peer.queryTask?.cancel()
     peer.readTimeout?.cancel()
     peer.connection.cancel()
@@ -167,6 +172,22 @@ public final class SwarmbellCompanionServer {
           self.peers[id]?.readTimeout?.cancel()
           self.peers[id]?.readTimeout = nil
           do {
+            if let handle = self.onAwayRequest, let request = try? AwayRequest.decodeForDelivery(payload) {
+              guard self.peers[id]?.awayTask == nil else { self.remove(id); return }
+              self.peers[id]?.awayTask = Task { [weak self] in
+                var failure: AwayCloudError?
+                do { try await handle(request) }
+                catch { failure = error as? AwayCloudError ?? .service }
+                guard let self, !Task.isCancelled, self.peers[id] != nil else { return }
+                self.peers[id]?.awayTask = nil
+                var reply = SwarmbellCompanionEnvelope(generatedAt: Date(), snapshot: Data())
+                reply.awayResponse = AwayResponse(id: request.id, error: failure)
+                do { self.send(try SwarmbellCompanionWire.encode(reply), to: id, response: .away) }
+                catch { self.remove(id) }
+              }
+              self.receiveQueryHeader(from: id)
+              return
+            }
             let query = try SwarmbellAnalyticsWire.decode(payload)
             guard self.peers[id]?.queryInFlight == false else {
               self.remove(id)
@@ -227,21 +248,22 @@ public final class SwarmbellCompanionServer {
   }
 
   private func reply(_ response: SwarmbellAnalyticsResponse, to id: UUID) {
-    do { send(try SwarmbellAnalyticsWire.responseFrame(response), to: id, response: true) } catch {
+    do { send(try SwarmbellAnalyticsWire.responseFrame(response), to: id, response: .analytics) } catch {
       remove(id)
     }
   }
 
-  private func send(_ frame: Data, to id: UUID, response: Bool = false) {
+  private enum Response { case analytics, away }
+  private func send(_ frame: Data, to id: UUID, response: Response? = nil) {
     guard let peer = peers[id], peer.ready else { return }
     if peer.sending {
       // Bounded backpressure: retain only the newest unsent refresh per peer.
-      if response {
-        guard peer.pendingResponse == nil else {
+      if let response {
+        guard peer.pendingResponses.count < 2 else {
           remove(id)
           return
         }
-        peers[id]?.pendingResponse = frame
+        peers[id]?.pendingResponses.append((frame, response))
       } else {
         peers[id]?.pending = frame
       }
@@ -258,10 +280,10 @@ public final class SwarmbellCompanionServer {
             return
           }
           self.peers[id]?.sending = false
-          if response { self.peers[id]?.queryInFlight = false }
-          if let next = self.peers[id]?.pendingResponse {
-            self.peers[id]?.pendingResponse = nil
-            self.send(next, to: id, response: true)
+          if response == .analytics { self.peers[id]?.queryInFlight = false }
+          if let next = self.peers[id]?.pendingResponses.first {
+            self.peers[id]?.pendingResponses.removeFirst()
+            self.send(next.0, to: id, response: next.1)
           } else if let next = self.peers[id]?.pending {
             self.peers[id]?.pending = nil
             self.send(next, to: id)
@@ -277,6 +299,9 @@ public final class SwarmbellCompanionClient {
   public var onEnvelope: ((SwarmbellCompanionEnvelope) -> Void)?
   public var onConnectionChanged: ((Bool) -> Void)?
   public var onAnalyticsResponse: ((SwarmbellAnalyticsResponse) -> Void)?
+  public private(set) var supportsAway = false
+  private var awayPending: (id: UUID, continuation: CheckedContinuation<Void, Error>)?
+  private var awayTimeout: Task<Void, Never>?
   public private(set) var supportsAnalyticsQueries = false
   private var analyticsPending = SwarmbellAnalyticsPendingRequest()
   private var analyticsTimeout: Task<Void, Never>?
@@ -317,7 +342,39 @@ public final class SwarmbellCompanionClient {
       })
   }
 
+  public func requestAway(_ request: AwayRequest) async throws {
+    guard let connection, supportsAway else { throw AwayCloudError.unavailable }
+    guard awayPending == nil else { throw AwayCloudError.busy }
+    let frame = try request.frame()
+    try await withCheckedThrowingContinuation { continuation in
+      awayPending = (request.id, continuation)
+      awayTimeout = Task { [weak self, weak connection] in
+        try? await Task.sleep(for: .seconds(35))
+        guard !Task.isCancelled, let self, let connection, self.connection === connection,
+          self.awayPending?.id == request.id else { return }
+        self.disconnected(connection)
+      }
+      connection.send(content: frame, completion: .contentProcessed { [weak self, weak connection] error in
+        Task { @MainActor in
+          guard error != nil, let self, let connection, self.connection === connection else { return }
+          self.disconnected(connection)
+        }
+      })
+    }
+  }
+
+  private func completeAway(_ error: AwayCloudError?) {
+    awayTimeout?.cancel()
+    awayTimeout = nil
+    guard let pending = awayPending else { return }
+    awayPending = nil
+    if let error { pending.continuation.resume(throwing: error) }
+    else { pending.continuation.resume() }
+  }
+
   private func clearAnalytics() {
+    supportsAway = false
+    completeAway(.offline)
     supportsAnalyticsQueries = false
     analyticsTimeout?.cancel()
     analyticsTimeout = nil
@@ -486,12 +543,18 @@ public final class SwarmbellCompanionClient {
           guard let self else { return }
           do {
             let envelope = try SwarmbellCompanionWire.decode(payload)
-            if let response = envelope.analyticsResponse {
+            if let response = envelope.awayResponse {
+              guard response.id == self.awayPending?.id, envelope.analyticsResponse == nil else {
+                throw SwarmbellCompanionError.invalidFrame
+              }
+              self.completeAway(response.error)
+            } else if let response = envelope.analyticsResponse {
               try self.analyticsPending.consume(response)
               self.analyticsTimeout?.cancel()
               self.analyticsTimeout = nil
               self.onAnalyticsResponse?(response)
             } else {
+              self.supportsAway = envelope.capabilities?.contains(AwayRequest.capability) == true
               self.supportsAnalyticsQueries =
                 envelope.capabilities?.contains(
                   SwarmbellAnalyticsWire.capability) == true
