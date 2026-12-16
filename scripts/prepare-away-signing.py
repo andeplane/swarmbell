@@ -33,8 +33,7 @@ def signing_identity(requested):
     return matches[0]
 
 
-def away_entitlements(profile, fingerprint, team):
-    allowed = profile.get("Entitlements", {})
+def require_distribution(profile, allowed):
     require(
         profile.get("Platform") in (["OSX"], ["macOS"])
         and profile.get("ProvisionsAllDevices") is True
@@ -49,6 +48,28 @@ def away_entitlements(profile, fingerprint, team):
         and expiration > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
         "the provisioning profile is expired or missing an expiration date.",
     )
+
+
+def require_cloudkit(allowed):
+    containers = allowed.get("com.apple.developer.icloud-container-identifiers")
+    services = allowed.get("com.apple.developer.icloud-services")
+    environments = allowed.get("com.apple.developer.icloud-container-environment")
+    # Apple profiles can allow all iCloud services with '*'. The app claims CloudKit only.
+    require(
+        isinstance(containers, list)
+        and CONTAINER in containers
+        and (services == "*" or isinstance(services, list) and "CloudKit" in services)
+        and (
+            environments == "Production"
+            or isinstance(environments, list) and "Production" in environments
+        ),
+        f"the profile must allow production CloudKit for {CONTAINER}.",
+    )
+
+
+def away_entitlements(profile, fingerprint, team):
+    allowed = profile.get("Entitlements", {})
+    require_distribution(profile, allowed)
     require(
         profile.get("TeamIdentifier") == [team]
         and allowed.get("com.apple.developer.team-identifier") == team
@@ -67,20 +88,7 @@ def away_entitlements(profile, fingerprint, team):
         ),
         f"the profile must authorize the exact Mac bundle {BUNDLE_ID}.",
     )
-    containers = allowed.get("com.apple.developer.icloud-container-identifiers")
-    services = allowed.get("com.apple.developer.icloud-services")
-    environments = allowed.get("com.apple.developer.icloud-container-environment")
-    # Apple profiles can allow all iCloud services with '*'. The app claims CloudKit only.
-    require(
-        isinstance(containers, list)
-        and CONTAINER in containers
-        and (services == "*" or isinstance(services, list) and "CloudKit" in services)
-        and (
-            environments == "Production"
-            or isinstance(environments, list) and "Production" in environments
-        ),
-        f"the profile must allow production CloudKit for {CONTAINER}.",
-    )
+    require_cloudkit(allowed)
     return {
         "com.apple.application-identifier": app_id,
         "com.apple.developer.team-identifier": team,

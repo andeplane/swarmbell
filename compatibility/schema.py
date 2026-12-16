@@ -5,10 +5,13 @@ import re
 from pathlib import Path
 from urllib.request import urlopen
 
+FETCH_TIMEOUT = 20
+MAX_SCHEMA_BYTES = 1_000_000
+
 try:
     source = "https://raw.githubusercontent.com/xai-org/grok-build/main/crates/codegen/xai-grok-session-events/src/types.rs"
-    with urlopen(source, timeout=20) as response:
-        schema = response.read(1_000_000)
+    with urlopen(source, timeout=FETCH_TIMEOUT) as response:
+        schema = response.read(MAX_SCHEMA_BYTES)
     version = re.search(rb'EVENT_SCHEMA_VERSION:\s*&str\s*=\s*"([^"]+)"', schema).group(1).decode()
     fields = [b'TurnStarted', b'session_id', b'session_relationship', b'TurnEnded',
               b'PermissionRequested', b'PermissionResolved', b'snake_case']

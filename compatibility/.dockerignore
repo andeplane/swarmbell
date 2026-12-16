@@ -1,5 +1,6 @@
 *
 !harnesses.json
 !probe.py
+!captures.py
 !mock.py
 !schema.py
